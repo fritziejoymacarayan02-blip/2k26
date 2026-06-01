@@ -1,0 +1,2348 @@
+"""
+NBA 2026 Basketball GM Roster Rebuild
+Realistic player ratings as of June 2026
+Context: Spurs vs Knicks in NBA Finals, OKC defending champs (lost WCF to SA)
+Rating scale: OVR 30-80, based on composite of component ratings
+"""
+
+import json
+import copy
+
+with open('/mnt/user-data/uploads/NBA_2026_Roster.json') as f:
+    data = json.load(f)
+
+def get_name(p):
+    if 'name' in p: return p['name']
+    return (p.get('firstName','') + ' ' + p.get('lastName','')).strip()
+
+# ============================================================
+# PLAYER RATINGS DATABASE
+# Format: name -> {component: value, ...}
+# Components: fg(mid-range), tp(3pt), ins(post/finish), ft(free throw),
+#             oiq(off IQ), diq(def IQ), reb(rebounding), pss(passing),
+#             spd(speed), jmp(athleticism), stre(strength), endu(endurance),
+#             hgt(height/wingspan), dnk(dunking), drb(dribbling)
+# All values 0-100; realistic NBA stars top out at 80-88 in their specialty
+# ============================================================
+
+PLAYER_RATINGS = {
+    # ── MVP TIER (Top 3 rating leaders in league, OVR ~78-80) ──────────────
+    "Victor Wembanyama": {
+        # 25yo, NBA Finals. Generational defensive anchor + emerging elite scorer
+        # 2026: ~27/11/4/4blk, 2x DPOY, Finals run, most dominant big since prime Hakeem
+        "hgt": 88, "stre": 52, "spd": 70, "jmp": 82, "endu": 68,
+        "ins": 76, "dnk": 85, "ft": 66, "fg": 79, "tp": 62,
+        "oiq": 82, "diq": 90, "drb": 62, "pss": 68, "reb": 84,
+    },
+    "Shai Gilgeous-Alexander": {
+        # 27yo, OKC - lost WCF to SA. MVP frontrunner, elite scorer/playmaker
+        # ~32/6/6, elite clutch, best guard defender in West
+        "hgt": 50, "stre": 60, "spd": 78, "jmp": 76, "endu": 74,
+        "ins": 80, "dnk": 74, "ft": 82, "fg": 84, "tp": 56,
+        "oiq": 86, "diq": 72, "drb": 76, "pss": 66, "reb": 58,
+    },
+    "Nikola Jokic": {
+        # 31yo, DEN - eliminated in playoffs. 4x MVP but age curve starting
+        # ~27/13/10, unreal playmaking but slight decline in athleticism
+        "hgt": 69, "stre": 88, "spd": 36, "jmp": 28, "endu": 66,
+        "ins": 88, "dnk": 72, "ft": 68, "fg": 82, "tp": 44,
+        "oiq": 92, "diq": 46, "drb": 42, "pss": 86, "reb": 88,
+    },
+
+    # ── TOP-10 SUPERSTAR TIER (OVR ~75-79) ─────────────────────────────────
+    "Jalen Brunson": {
+        # 30yo, NYK - NBA Finals. Elite mid-range, unstoppable in clutch
+        # ~28/7/3, carries Knicks offense, modern Isiah Thomas
+        "hgt": 40, "stre": 58, "spd": 64, "jmp": 52, "endu": 82,
+        "ins": 76, "dnk": 44, "ft": 78, "fg": 86, "tp": 62,
+        "oiq": 84, "diq": 50, "drb": 80, "pss": 74, "reb": 44,
+    },
+    "Karl-Anthony Towns": {
+        # 30yo, NYK - Finals. Elite stretch big, improved defense
+        # ~24/11/4, key piece in Knicks championship run
+        "hgt": 72, "stre": 72, "spd": 50, "jmp": 56, "endu": 70,
+        "ins": 78, "dnk": 72, "ft": 78, "fg": 74, "tp": 76,
+        "oiq": 76, "diq": 56, "drb": 44, "pss": 56, "reb": 78,
+    },
+    "Giannis Antetokounmpo": {
+        # 31yo, MIL - missed playoffs. Still force of nature but MIL struggles
+        # ~29/12/6, shooting improvement stalled, still elite finisher
+        "hgt": 76, "stre": 92, "spd": 82, "jmp": 90, "endu": 78,
+        "ins": 88, "dnk": 94, "ft": 44, "fg": 60, "tp": 22,
+        "oiq": 76, "diq": 68, "drb": 64, "pss": 60, "reb": 80,
+    },
+    "Luka Doncic": {
+        # 27yo, LAL. Elite playmaker/scorer, still hasn't won big
+        # ~30/9/9, shooting efficiency concerns, but volume master
+        "hgt": 60, "stre": 70, "spd": 52, "jmp": 48, "endu": 62,
+        "ins": 78, "dnk": 54, "ft": 74, "fg": 78, "tp": 62,
+        "oiq": 88, "diq": 46, "drb": 82, "pss": 84, "reb": 68,
+    },
+    "Tyrese Haliburton": {
+        # 26yo, IND - deep playoff run again. Elite playmaker/shooter
+        # ~23/12/4, most efficient PG in East
+        "hgt": 50, "stre": 46, "spd": 74, "jmp": 60, "endu": 72,
+        "ins": 52, "dnk": 52, "ft": 72, "fg": 72, "tp": 76,
+        "oiq": 82, "diq": 62, "drb": 72, "pss": 84, "reb": 46,
+    },
+
+    # ── ALL-NBA TIER (OVR ~72-76) ──────────────────────────────────────────
+    "Evan Mobley": {
+        # 25yo, CLE. Defensive anchor, versatile big, emerging offense
+        # ~21/10/4/3blk, First Team All-Defense, 2025 DPOY
+        "hgt": 72, "stre": 64, "spd": 60, "jmp": 68, "endu": 68,
+        "ins": 66, "dnk": 76, "ft": 52, "fg": 72, "tp": 44,
+        "oiq": 72, "diq": 80, "drb": 50, "pss": 56, "reb": 74,
+    },
+    "Tyrese Maxey": {
+        # 25yo, PHI. Elite scorer, improved playmaker
+        # ~27/5/7, engine of 76ers offense
+        "hgt": 44, "stre": 52, "spd": 82, "jmp": 74, "endu": 74,
+        "ins": 68, "dnk": 68, "ft": 78, "fg": 80, "tp": 70,
+        "oiq": 78, "diq": 58, "drb": 76, "pss": 66, "reb": 44,
+    },
+    "Paolo Banchero": {
+        # 23yo, ORL. Breakout year, elite scoring big wing
+        # ~27/8/6, All-NBA, led Magic to deep run
+        "hgt": 68, "stre": 70, "spd": 60, "jmp": 68, "endu": 72,
+        "ins": 74, "dnk": 76, "ft": 70, "fg": 74, "tp": 56,
+        "oiq": 76, "diq": 58, "drb": 68, "pss": 64, "reb": 68,
+    },
+    "Cade Cunningham": {
+        # 24yo, DET. Fully emerged as franchise star
+        # ~26/8/8, elite playmaker, improved shooting
+        "hgt": 56, "stre": 66, "spd": 62, "jmp": 60, "endu": 72,
+        "ins": 70, "dnk": 66, "ft": 74, "fg": 76, "tp": 60,
+        "oiq": 80, "diq": 56, "drb": 76, "pss": 78, "reb": 56,
+    },
+    "Jayson Tatum": {
+        # 28yo, BOS. Elite scorer but BOS faded from title contender
+        # ~27/8/5, efficient but team declined
+        "hgt": 64, "stre": 66, "spd": 62, "jmp": 64, "endu": 70,
+        "ins": 70, "dnk": 68, "ft": 74, "fg": 78, "tp": 68,
+        "oiq": 78, "diq": 58, "drb": 66, "pss": 62, "reb": 64,
+    },
+    "Anthony Edwards": {
+        # 25yo, MIN. Elite scorer, best two-way guard not named SGA
+        # ~26/6/5, explosive athlete, improved playmaking
+        "hgt": 54, "stre": 74, "spd": 82, "jmp": 86, "endu": 72,
+        "ins": 68, "dnk": 88, "ft": 72, "fg": 76, "tp": 62,
+        "oiq": 72, "diq": 68, "drb": 72, "pss": 58, "reb": 52,
+    },
+    "Alperen Sengun": {
+        # 23yo, HOU. Dominant post presence, elite passer for position
+        # ~22/9/6, All-NBA, best young center not named Wemby
+        "hgt": 68, "stre": 72, "spd": 46, "jmp": 50, "endu": 62,
+        "ins": 80, "dnk": 66, "ft": 64, "fg": 72, "tp": 36,
+        "oiq": 78, "diq": 58, "drb": 40, "pss": 72, "reb": 72,
+    },
+    "OG Anunoby": {
+        # 28yo, NYK - Finals. Elite two-way wing, glue of Knicks
+        # ~18/5/2, premier wing defender in East
+        "hgt": 62, "stre": 72, "spd": 72, "jmp": 74, "endu": 74,
+        "ins": 60, "dnk": 72, "ft": 62, "fg": 64, "tp": 66,
+        "oiq": 66, "diq": 82, "drb": 56, "pss": 52, "reb": 62,
+    },
+    "Donovan Mitchell": {
+        # 29yo, CLE. Elite scorer, playoff performer
+        # ~27/6/5, clutch gene, CLE's second star
+        "hgt": 46, "stre": 62, "spd": 76, "jmp": 74, "endu": 68,
+        "ins": 70, "dnk": 70, "ft": 78, "fg": 76, "tp": 66,
+        "oiq": 72, "diq": 58, "drb": 68, "pss": 56, "reb": 50,
+    },
+
+    # ── ALL-STAR TIER (OVR ~68-73) ─────────────────────────────────────────
+    "De'Aaron Fox": {
+        # 28yo, SAS - NBA Finals. Elite transition scorer, key Spurs piece
+        # ~25/5/6, speed demon, improved shot
+        "hgt": 46, "stre": 56, "spd": 88, "jmp": 72, "endu": 76,
+        "ins": 66, "dnk": 72, "ft": 70, "fg": 68, "tp": 56,
+        "oiq": 72, "diq": 62, "drb": 78, "pss": 70, "reb": 48,
+    },
+    "Chet Holmgren": {
+        # 23yo, OKC - lost WCF. Elite rim protector + stretch big
+        # ~19/9/3/3blk, defensive force, improved offensive creation
+        "hgt": 80, "stre": 46, "spd": 62, "jmp": 68, "endu": 64,
+        "ins": 62, "dnk": 70, "ft": 68, "fg": 68, "tp": 64,
+        "oiq": 68, "diq": 80, "drb": 46, "pss": 52, "reb": 72,
+    },
+    "Jalen Williams": {
+        # 24yo, OKC. Third star on Thunder, versatile wing scorer
+        # ~23/5/5, elite efficiency, improved creator
+        "hgt": 56, "stre": 60, "spd": 70, "jmp": 66, "endu": 72,
+        "ins": 66, "dnk": 64, "ft": 74, "fg": 74, "tp": 62,
+        "oiq": 74, "diq": 62, "drb": 68, "pss": 62, "reb": 52,
+    },
+    "Mikal Bridges": {
+        # 28yo, NYK - Finals. Elite wing D, improved creator for Knicks
+        # ~22/4/4, glue guy elevated to star, key in Finals
+        "hgt": 60, "stre": 66, "spd": 70, "jmp": 66, "endu": 76,
+        "ins": 58, "dnk": 62, "ft": 68, "fg": 70, "tp": 68,
+        "oiq": 70, "diq": 76, "drb": 60, "pss": 56, "reb": 56,
+    },
+    "Scottie Barnes": {
+        # 25yo, TOR. Elite playmaking big, defensive versatility
+        # ~22/8/7, All-Star, franchise cornerstone
+        "hgt": 68, "stre": 68, "spd": 66, "jmp": 68, "endu": 68,
+        "ins": 64, "dnk": 72, "ft": 58, "fg": 68, "tp": 50,
+        "oiq": 72, "diq": 72, "drb": 62, "pss": 70, "reb": 68,
+    },
+    "Franz Wagner": {
+        # 24yo, ORL. Versatile scorer, key alongside Banchero
+        # ~23/6/4, elite clutch scorer, improved defender
+        "hgt": 62, "stre": 62, "spd": 64, "jmp": 64, "endu": 72,
+        "ins": 64, "dnk": 62, "ft": 70, "fg": 72, "tp": 58,
+        "oiq": 72, "diq": 64, "drb": 64, "pss": 60, "reb": 56,
+    },
+    "Bam Adebayo": {
+        # 29yo, MIA. Elite defender, versatile big
+        # ~21/10/4, All-Defense, MIA's anchor
+        "hgt": 66, "stre": 78, "spd": 68, "jmp": 68, "endu": 66,
+        "ins": 70, "dnk": 70, "ft": 62, "fg": 66, "tp": 32,
+        "oiq": 68, "diq": 78, "drb": 46, "pss": 66, "reb": 74,
+    },
+    "Domantas Sabonis": {
+        # 29yo, SAC. Elite rebounder/passer, dominant post presence
+        # ~20/13/8, All-Star workhorse
+        "hgt": 68, "stre": 78, "spd": 42, "jmp": 44, "endu": 72,
+        "ins": 76, "dnk": 58, "ft": 62, "fg": 68, "tp": 28,
+        "oiq": 74, "diq": 48, "drb": 36, "pss": 74, "reb": 84,
+    },
+    "Desmond Bane": {
+        # 27yo, ORL. Elite shooter/creator now true star role
+        # ~22/5/5, superb off-ball and creation
+        "hgt": 50, "stre": 60, "spd": 70, "jmp": 62, "endu": 72,
+        "ins": 62, "dnk": 58, "ft": 76, "fg": 74, "tp": 74,
+        "oiq": 74, "diq": 66, "drb": 66, "pss": 60, "reb": 50,
+    },
+    "Kawhi Leonard": {
+        # 35yo, LAC. Still elite when healthy but availability is concern
+        # ~19/5/3, durability eroded but star level when playing
+        "hgt": 62, "stre": 74, "spd": 60, "jmp": 64, "endu": 44,
+        "ins": 66, "dnk": 62, "ft": 74, "fg": 72, "tp": 56,
+        "oiq": 72, "diq": 80, "drb": 60, "pss": 54, "reb": 58,
+    },
+    "James Harden": {
+        # 36yo, CLE. Elite scorer/playmaker despite age
+        # ~22/7/8, still elite on-ball creator, elite IQ
+        "hgt": 50, "stre": 66, "spd": 50, "jmp": 48, "endu": 52,
+        "ins": 72, "dnk": 50, "ft": 84, "fg": 72, "tp": 68,
+        "oiq": 86, "diq": 40, "drb": 74, "pss": 80, "reb": 56,
+    },
+    "Zion Williamson": {
+        # 25yo, NOP. Injury-interrupted brilliance, dominant when healthy
+        # ~23/7/4, elite finisher but durability major concern (endu penalty)
+        "hgt": 66, "stre": 92, "spd": 70, "jmp": 82, "endu": 36,
+        "ins": 86, "dnk": 90, "ft": 50, "fg": 66, "tp": 18,
+        "oiq": 72, "diq": 48, "drb": 56, "pss": 60, "reb": 70,
+    },
+    "LeBron James": {
+        # 41yo, LAL. Historic longevity but clearly declining
+        # ~22/7/7, still craftsman but not the freight train he was
+        "hgt": 68, "stre": 82, "spd": 52, "jmp": 52, "endu": 60,
+        "ins": 82, "dnk": 64, "ft": 66, "fg": 72, "tp": 40,
+        "oiq": 88, "diq": 50, "drb": 64, "pss": 78, "reb": 66,
+    },
+    "Devin Booker": {
+        # 29yo, PHX. Elite scorer on weak team
+        # ~27/5/6, volume scorer, improved D
+        "hgt": 56, "stre": 62, "spd": 66, "jmp": 62, "endu": 72,
+        "ins": 70, "dnk": 56, "ft": 82, "fg": 78, "tp": 62,
+        "oiq": 76, "diq": 48, "drb": 66, "pss": 58, "reb": 46,
+    },
+    "Jrue Holiday": {
+        # 36yo, POR. Elite defender, playoff experience
+        # ~16/5/5, still excellent defender, offense declining
+        "hgt": 52, "stre": 66, "spd": 66, "jmp": 62, "endu": 68,
+        "ins": 60, "dnk": 58, "ft": 68, "fg": 62, "tp": 62,
+        "oiq": 70, "diq": 80, "drb": 60, "pss": 66, "reb": 50,
+    },
+    "Joel Embiid": {
+        # 32yo, PHI. Still All-Star level but major injury history
+        # ~24/9/4/3blk, elite when healthy, availability drops overall value
+        "hgt": 74, "stre": 82, "spd": 44, "jmp": 52, "endu": 40,
+        "ins": 82, "dnk": 72, "ft": 76, "fg": 68, "tp": 44,
+        "oiq": 74, "diq": 68, "drb": 38, "pss": 56, "reb": 74,
+    },
+    "Ja Morant": {
+        # 26yo, MEM. Electric scorer/athlete on rebuilding Grizzlies
+        # ~24/7/8, elite when available
+        "hgt": 46, "stre": 52, "spd": 86, "jmp": 86, "endu": 62,
+        "ins": 70, "dnk": 86, "ft": 70, "fg": 66, "tp": 42,
+        "oiq": 74, "diq": 46, "drb": 80, "pss": 72, "reb": 50,
+    },
+    "Lauri Markkanen": {
+        # 29yo, UTA. Elite stretch big, All-Star
+        # ~25/9/3, elite shooter, solid defender
+        "hgt": 74, "stre": 62, "spd": 52, "jmp": 56, "endu": 68,
+        "ins": 66, "dnk": 60, "ft": 74, "fg": 72, "tp": 72,
+        "oiq": 70, "diq": 54, "drb": 44, "pss": 48, "reb": 68,
+    },
+    "Dejounte Murray": {
+        # 29yo, NOP. Elite two-way guard, improved shooter
+        # ~22/6/7, All-Star caliber
+        "hgt": 56, "stre": 60, "spd": 74, "jmp": 66, "endu": 70,
+        "ins": 64, "dnk": 60, "ft": 66, "fg": 64, "tp": 58,
+        "oiq": 72, "diq": 70, "drb": 68, "pss": 70, "reb": 60,
+    },
+    "Jaren Jackson Jr.": {
+        # 27yo, UTA. Elite rim protector/3pt shooter combo
+        # ~21/5/3/3blk, DPOY candidate
+        "hgt": 72, "stre": 58, "spd": 58, "jmp": 66, "endu": 60,
+        "ins": 60, "dnk": 68, "ft": 64, "fg": 66, "tp": 60,
+        "oiq": 62, "diq": 80, "drb": 40, "pss": 44, "reb": 64,
+    },
+    "Trae Young": {
+        # 28yo, WAS. Elite playmaker/scorer on rebuilding team
+        # ~27/9/12, elite volume, poor defense
+        "hgt": 32, "stre": 38, "spd": 66, "jmp": 50, "endu": 62,
+        "ins": 52, "dnk": 34, "ft": 82, "fg": 72, "tp": 76,
+        "oiq": 82, "diq": 28, "drb": 72, "pss": 88, "reb": 36,
+    },
+    "Darius Garland": {
+        # 26yo, LAC. Elite playmaker, improved scoring
+        # ~22/4/8, All-Star level
+        "hgt": 38, "stre": 44, "spd": 74, "jmp": 56, "endu": 66,
+        "ins": 54, "dnk": 44, "ft": 76, "fg": 70, "tp": 70,
+        "oiq": 76, "diq": 48, "drb": 72, "pss": 80, "reb": 40,
+    },
+    "Jordan Poole": {
+        # 26yo, NOP. Elite scorer, inconsistent but talented
+        # ~21/4/5, still boom-or-bust
+        "hgt": 46, "stre": 50, "spd": 72, "jmp": 68, "endu": 60,
+        "ins": 62, "dnk": 62, "ft": 72, "fg": 68, "tp": 72,
+        "oiq": 68, "diq": 42, "drb": 68, "pss": 58, "reb": 40,
+    },
+    "Kyrie Irving": {
+        # 34yo, DAL. Elite scorer, playmaker, availability concerns
+        # ~23/5/6, still magical skill set but age/availability
+        "hgt": 48, "stre": 54, "spd": 72, "jmp": 70, "endu": 60,
+        "ins": 66, "dnk": 62, "ft": 78, "fg": 76, "tp": 66,
+        "oiq": 76, "diq": 52, "drb": 84, "pss": 70, "reb": 42,
+    },
+    "Tyrese Haliburton": {
+        # 26yo, IND. Elite playmaker/shooter
+        "hgt": 50, "stre": 46, "spd": 74, "jmp": 60, "endu": 72,
+        "ins": 52, "dnk": 52, "ft": 72, "fg": 72, "tp": 76,
+        "oiq": 82, "diq": 62, "drb": 72, "pss": 84, "reb": 46,
+    },
+
+    # ── BORDERLINE ALL-STAR / ELITE STARTER (OVR ~64-69) ──────────────────
+    "Jalen Johnson": {
+        # 24yo, ATL. Emerging star, elite athlete/defender/playmaker
+        # ~18/8/6, best player on Hawks, All-Star trajectory
+        "hgt": 66, "stre": 68, "spd": 72, "jmp": 74, "endu": 68,
+        "ins": 62, "dnk": 74, "ft": 60, "fg": 62, "tp": 52,
+        "oiq": 68, "diq": 70, "drb": 62, "pss": 68, "reb": 66,
+    },
+    "Stephon Castle": {
+        # 21yo, SAS - Finals. Explosive young guard, elite defensive potential
+        # ~16/4/5, key piece in Spurs Finals run
+        "hgt": 58, "stre": 60, "spd": 76, "jmp": 72, "endu": 70,
+        "ins": 56, "dnk": 68, "ft": 64, "fg": 60, "tp": 52,
+        "oiq": 62, "diq": 72, "drb": 66, "pss": 64, "reb": 52,
+    },
+    "Dylan Harper": {
+        # 21yo, SAS - Finals. Exceptional rookie, elite size/skill
+        # ~14/4/3, contributing in Finals run
+        "hgt": 62, "stre": 58, "spd": 68, "jmp": 66, "endu": 68,
+        "ins": 58, "dnk": 66, "ft": 64, "fg": 60, "tp": 50,
+        "oiq": 62, "diq": 64, "drb": 64, "pss": 62, "reb": 50,
+    },
+    "Cooper Flagg": {
+        # 19yo, DAL. Generational prospect, contributing as rookie
+        # ~14/6/4, elite defensive IQ, developing offense
+        "hgt": 68, "stre": 58, "spd": 68, "jmp": 70, "endu": 66,
+        "ins": 56, "dnk": 66, "ft": 62, "fg": 58, "tp": 52,
+        "oiq": 64, "diq": 74, "drb": 58, "pss": 60, "reb": 62,
+    },
+    "Immanuel Quickley": {
+        # 26yo, TOR. Elite playmaker/scorer, All-Star push
+        # ~22/4/7, breakout star for Raptors
+        "hgt": 46, "stre": 52, "spd": 74, "jmp": 64, "endu": 68,
+        "ins": 56, "dnk": 58, "ft": 74, "fg": 70, "tp": 68,
+        "oiq": 72, "diq": 58, "drb": 70, "pss": 72, "reb": 44,
+    },
+    "Josh Hart": {
+        # 30yo, NYK - Finals. Elite hustle/defense, key role player
+        # ~13/8/6, irreplaceable Knick
+        "hgt": 54, "stre": 70, "spd": 68, "jmp": 64, "endu": 82,
+        "ins": 58, "dnk": 62, "ft": 62, "fg": 58, "tp": 56,
+        "oiq": 64, "diq": 72, "drb": 56, "pss": 62, "reb": 72,
+    },
+    "Paul George": {
+        # 36yo, PHI. Veteran star, age decline accelerating
+        # ~18/5/4, still solid but declining from peak
+        "hgt": 60, "stre": 62, "spd": 58, "jmp": 58, "endu": 58,
+        "ins": 62, "dnk": 56, "ft": 76, "fg": 68, "tp": 66,
+        "oiq": 72, "diq": 68, "drb": 60, "pss": 54, "reb": 54,
+    },
+    "Jaylen Brown": {
+        # 30yo, BOS. Elite scorer/defender but team regressed
+        # ~24/5/3, All-Star talent
+        "hgt": 62, "stre": 74, "spd": 72, "jmp": 72, "endu": 74,
+        "ins": 62, "dnk": 74, "ft": 64, "fg": 72, "tp": 60,
+        "oiq": 66, "diq": 66, "drb": 62, "pss": 46, "reb": 56,
+    },
+    "Julius Randle": {
+        # 32yo, MIN. Physical scorer, All-Star on Minnesota
+        # ~22/9/5, dependable production
+        "hgt": 64, "stre": 80, "spd": 52, "jmp": 54, "endu": 68,
+        "ins": 72, "dnk": 62, "ft": 66, "fg": 66, "tp": 44,
+        "oiq": 68, "diq": 50, "drb": 52, "pss": 60, "reb": 74,
+    },
+    "LaMelo Ball": {
+        # 25yo, CHA. Elite playmaker/shooter, injury concerns
+        # ~24/6/8, generational vision when healthy
+        "hgt": 56, "stre": 44, "spd": 68, "jmp": 58, "endu": 58,
+        "ins": 50, "dnk": 48, "ft": 72, "fg": 66, "tp": 72,
+        "oiq": 76, "diq": 42, "drb": 74, "pss": 82, "reb": 48,
+    },
+    "Brandon Ingram": {
+        # 28yo, TOR. Elite scorer, consistency questions
+        # ~22/6/5, when on, can be unstoppable
+        "hgt": 66, "stre": 52, "spd": 60, "jmp": 58, "endu": 68,
+        "ins": 68, "dnk": 56, "ft": 72, "fg": 72, "tp": 50,
+        "oiq": 68, "diq": 44, "drb": 60, "pss": 56, "reb": 58,
+    },
+    "Deandre Ayton": {
+        # 27yo, LAL. Physical big, elite finisher, limited range
+        # ~17/11/2/2blk, reliable but capped ceiling
+        "hgt": 74, "stre": 82, "spd": 50, "jmp": 62, "endu": 62,
+        "ins": 78, "dnk": 76, "ft": 64, "fg": 70, "tp": 22,
+        "oiq": 60, "diq": 58, "drb": 36, "pss": 44, "reb": 76,
+    },
+    "Rudy Gobert": {
+        # 32yo, MIN. Elite rim protector, limited offense
+        # ~13/12/2/2blk, 4x DPOY, defensive anchor
+        "hgt": 84, "stre": 82, "spd": 38, "jmp": 52, "endu": 70,
+        "ins": 62, "dnk": 68, "ft": 48, "fg": 50, "tp": 0,
+        "oiq": 54, "diq": 84, "drb": 30, "pss": 40, "reb": 84,
+    },
+    "Draymond Green": {
+        # 36yo, GSW. Declining but still elite defensive IQ
+        # ~9/7/7, pure defensive specialist/organizer
+        "hgt": 58, "stre": 72, "spd": 50, "jmp": 46, "endu": 58,
+        "ins": 52, "dnk": 48, "ft": 54, "fg": 40, "tp": 38,
+        "oiq": 78, "diq": 84, "drb": 44, "pss": 76, "reb": 64,
+    },
+    "Stephen Curry": {
+        # 38yo, GSW. GOAT shooter but clearly in twilight
+        # ~22/5/6, still elite shooter but athleticism dropped
+        "hgt": 38, "stre": 44, "spd": 56, "jmp": 48, "endu": 58,
+        "ins": 48, "dnk": 36, "ft": 86, "fg": 74, "tp": 92,
+        "oiq": 84, "diq": 50, "drb": 68, "pss": 68, "reb": 40,
+    },
+    "Zach LaVine": {
+        # 31yo, SAC. Elite scorer, still explosive
+        # ~22/4/4, elite athleticism/shooting combo
+        "hgt": 52, "stre": 56, "spd": 72, "jmp": 82, "endu": 68,
+        "ins": 60, "dnk": 78, "ft": 76, "fg": 74, "tp": 68,
+        "oiq": 66, "diq": 46, "drb": 66, "pss": 54, "reb": 48,
+    },
+    "Keegan Murray": {
+        # 24yo, SAC. Elite stretch 4, developing All-Star
+        # ~20/6/3, elite shooter for position
+        "hgt": 66, "stre": 62, "spd": 58, "jmp": 58, "endu": 72,
+        "ins": 58, "dnk": 58, "ft": 70, "fg": 68, "tp": 68,
+        "oiq": 66, "diq": 58, "drb": 46, "pss": 44, "reb": 62,
+    },
+    "Nikola Vucevic": {
+        # 36yo, BOS. Veteran big, reliable but aging
+        # ~17/11/3, efficient but limited athleticism now
+        "hgt": 70, "stre": 72, "spd": 32, "jmp": 30, "endu": 52,
+        "ins": 72, "dnk": 46, "ft": 62, "fg": 70, "tp": 44,
+        "oiq": 68, "diq": 44, "drb": 36, "pss": 52, "reb": 74,
+    },
+    "Ivica Zubac": {
+        # 28yo, IND. Elite defensive center, improving offense
+        # ~15/11/3/2blk, great fit in Pacers system
+        "hgt": 74, "stre": 78, "spd": 38, "jmp": 50, "endu": 70,
+        "ins": 68, "dnk": 62, "ft": 58, "fg": 58, "tp": 0,
+        "oiq": 60, "diq": 70, "drb": 30, "pss": 44, "reb": 78,
+    },
+    "Aaron Gordon": {
+        # 30yo, DEN. Elite team defender, physical presence
+        # ~15/7/3, elite defensive versatility, complementary scorer
+        "hgt": 68, "stre": 80, "spd": 68, "jmp": 76, "endu": 72,
+        "ins": 64, "dnk": 78, "ft": 56, "fg": 58, "tp": 46,
+        "oiq": 62, "diq": 74, "drb": 52, "pss": 52, "reb": 66,
+    },
+    "Jeremy Sochan": {
+        # 23yo, NYK - Finals. Emerging two-way forward
+        # ~15/6/4, surprising contributor in Finals run
+        "hgt": 64, "stre": 68, "spd": 68, "jmp": 66, "endu": 72,
+        "ins": 56, "dnk": 68, "ft": 52, "fg": 56, "tp": 50,
+        "oiq": 62, "diq": 72, "drb": 56, "pss": 56, "reb": 60,
+    },
+    "Dyson Daniels": {
+        # 23yo, ATL. Elite perimeter defender, developing scorer
+        # ~16/4/5, DPOY candidate, Hawks cornerstone
+        "hgt": 58, "stre": 60, "spd": 76, "jmp": 68, "endu": 70,
+        "ins": 50, "dnk": 60, "ft": 60, "fg": 56, "tp": 54,
+        "oiq": 62, "diq": 84, "drb": 64, "pss": 62, "reb": 52,
+    },
+    "Jamal Murray": {
+        # 29yo, DEN. Clutch performer, elite in playoffs
+        # ~22/5/7, best when it matters, injury history
+        "hgt": 48, "stre": 60, "spd": 68, "jmp": 62, "endu": 68,
+        "ins": 62, "dnk": 60, "ft": 76, "fg": 74, "tp": 68,
+        "oiq": 72, "diq": 52, "drb": 72, "pss": 68, "reb": 48,
+    },
+    "Jimmy Butler": {
+        # 36yo, GSW. Elite two-way, declining athleticism
+        # ~18/5/5, still excellent defender, lower offensive ceiling
+        "hgt": 60, "stre": 70, "spd": 62, "jmp": 58, "endu": 60,
+        "ins": 64, "dnk": 56, "ft": 80, "fg": 60, "tp": 36,
+        "oiq": 72, "diq": 76, "drb": 58, "pss": 58, "reb": 54,
+    },
+    "Tyler Herro": {
+        # 26yo, MIA. Elite scorer, All-Star level
+        # ~23/5/5, elite off-ball + creation
+        "hgt": 48, "stre": 54, "spd": 68, "jmp": 62, "endu": 68,
+        "ins": 58, "dnk": 50, "ft": 80, "fg": 72, "tp": 72,
+        "oiq": 70, "diq": 44, "drb": 66, "pss": 58, "reb": 44,
+    },
+    "Jalen Suggs": {
+        # 24yo, ORL. Elite defender, emerging playmaker
+        # ~17/4/5, defensive identity player
+        "hgt": 52, "stre": 62, "spd": 72, "jmp": 68, "endu": 72,
+        "ins": 54, "dnk": 66, "ft": 64, "fg": 60, "tp": 58,
+        "oiq": 64, "diq": 76, "drb": 64, "pss": 64, "reb": 50,
+    },
+    "Shaedon Sharpe": {
+        # 22yo, POR. Explosive young scorer, elite athleticism
+        # ~20/4/3, elite ceiling, development ongoing
+        "hgt": 58, "stre": 62, "spd": 78, "jmp": 80, "endu": 66,
+        "ins": 58, "dnk": 80, "ft": 64, "fg": 66, "tp": 58,
+        "oiq": 60, "diq": 60, "drb": 64, "pss": 50, "reb": 50,
+    },
+    "Brandon Miller": {
+        # 23yo, CHA. Elite wing scorer, developing defender
+        # ~21/5/3, CHA cornerstone alongside LaMelo
+        "hgt": 66, "stre": 56, "spd": 66, "jmp": 64, "endu": 66,
+        "ins": 58, "dnk": 62, "ft": 70, "fg": 68, "tp": 66,
+        "oiq": 66, "diq": 60, "drb": 58, "pss": 48, "reb": 54,
+    },
+    "Jalen Duren": {
+        # 21yo, DET. Elite physical specimen, developing skills
+        # ~14/12/2/2blk, enormous ceiling
+        "hgt": 76, "stre": 80, "spd": 54, "jmp": 72, "endu": 68,
+        "ins": 64, "dnk": 76, "ft": 44, "fg": 54, "tp": 0,
+        "oiq": 54, "diq": 68, "drb": 30, "pss": 40, "reb": 78,
+    },
+    "Ausar Thompson": {
+        # 23yo, DET. Elite athlete/defender, improving offense
+        # ~16/7/4, elite physical tools
+        "hgt": 62, "stre": 72, "spd": 78, "jmp": 78, "endu": 72,
+        "ins": 54, "dnk": 76, "ft": 52, "fg": 54, "tp": 44,
+        "oiq": 58, "diq": 72, "drb": 58, "pss": 52, "reb": 64,
+    },
+    "Alex Sarr": {
+        # 21yo, WAS. Elite prospect, defensive anchor
+        # ~14/8/3/3blk, developing but elite tools
+        "hgt": 80, "stre": 54, "spd": 62, "jmp": 70, "endu": 62,
+        "ins": 54, "dnk": 66, "ft": 58, "fg": 54, "tp": 46,
+        "oiq": 58, "diq": 76, "drb": 38, "pss": 46, "reb": 68,
+    },
+    "Deni Avdija": {
+        # 25yo, POR. Versatile wing, improved scorer
+        # ~18/7/5, All-Around contributor
+        "hgt": 64, "stre": 64, "spd": 62, "jmp": 58, "endu": 70,
+        "ins": 58, "dnk": 60, "ft": 66, "fg": 62, "tp": 56,
+        "oiq": 66, "diq": 66, "drb": 58, "pss": 62, "reb": 62,
+    },
+    "Cameron Johnson": {
+        # 28yo, DEN. Elite shooter, solid secondary scorer
+        # ~17/5/3, 3&D wing of highest caliber
+        "hgt": 62, "stre": 56, "spd": 62, "jmp": 58, "endu": 68,
+        "ins": 54, "dnk": 56, "ft": 74, "fg": 68, "tp": 76,
+        "oiq": 66, "diq": 60, "drb": 52, "pss": 50, "reb": 54,
+    },
+    "Norman Powell": {
+        # 32yo, MIA. Elite scorer, reliable 6th man/starter
+        # ~20/4/3, elite finishing, quality starter
+        "hgt": 50, "stre": 64, "spd": 68, "jmp": 66, "endu": 70,
+        "ins": 62, "dnk": 66, "ft": 72, "fg": 68, "tp": 66,
+        "oiq": 66, "diq": 60, "drb": 56, "pss": 46, "reb": 48,
+    },
+    "Anthony Davis": {
+        # 32yo, WAS. Still dominant but injury history major concern
+        # ~23/11/3/2blk, elite when healthy, on rebuilding team
+        "hgt": 76, "stre": 78, "spd": 62, "jmp": 68, "endu": 50,
+        "ins": 78, "dnk": 74, "ft": 70, "fg": 66, "tp": 28,
+        "oiq": 68, "diq": 74, "drb": 42, "pss": 50, "reb": 74,
+    },
+    "Anfernee Simons": {
+        # 26yo, CHI. Elite scorer, improved playmaking
+        # ~23/4/5, elite shooting guard
+        "hgt": 46, "stre": 50, "spd": 72, "jmp": 68, "endu": 66,
+        "ins": 54, "dnk": 62, "ft": 76, "fg": 70, "tp": 72,
+        "oiq": 66, "diq": 46, "drb": 66, "pss": 60, "reb": 40,
+    },
+    "Myles Turner": {
+        # 30yo, MIL. Elite stretch center/rim protector
+        # ~16/7/3/2blk, elite defensive versatility
+        "hgt": 74, "stre": 66, "spd": 54, "jmp": 62, "endu": 68,
+        "ins": 62, "dnk": 66, "ft": 70, "fg": 62, "tp": 54,
+        "oiq": 62, "diq": 76, "drb": 36, "pss": 42, "reb": 66,
+    },
+    "Andrew Wiggins": {
+        # 31yo, MIA. Reliable two-way wing, consistent scorer
+        # ~19/5/3, solid contributor
+        "hgt": 62, "stre": 66, "spd": 68, "jmp": 70, "endu": 72,
+        "ins": 58, "dnk": 68, "ft": 66, "fg": 64, "tp": 60,
+        "oiq": 60, "diq": 66, "drb": 54, "pss": 46, "reb": 54,
+    },
+    "Bennedict Mathurin": {
+        # 23yo, LAC. Elite scorer off bench/starter
+        # ~20/5/3, explosive scorer
+        "hgt": 58, "stre": 64, "spd": 68, "jmp": 70, "endu": 66,
+        "ins": 58, "dnk": 68, "ft": 66, "fg": 66, "tp": 64,
+        "oiq": 62, "diq": 52, "drb": 56, "pss": 46, "reb": 50,
+    },
+    "Trey Murphy III": {
+        # 24yo, NOP. Elite shooter, good defender
+        # ~18/5/3, premium 3&D
+        "hgt": 64, "stre": 58, "spd": 66, "jmp": 62, "endu": 68,
+        "ins": 52, "dnk": 58, "ft": 74, "fg": 64, "tp": 72,
+        "oiq": 62, "diq": 60, "drb": 52, "pss": 46, "reb": 52,
+    },
+    "Wendell Carter Jr.": {
+        # 26yo, ORL. Solid two-way center
+        # ~14/8/3/2blk, reliable anchor
+        "hgt": 70, "stre": 76, "spd": 46, "jmp": 52, "endu": 64,
+        "ins": 64, "dnk": 64, "ft": 60, "fg": 58, "tp": 30,
+        "oiq": 58, "diq": 68, "drb": 34, "pss": 50, "reb": 72,
+    },
+    "DeMar DeRozan": {
+        # 37yo, SAC. Elite mid-range artist, veteran leadership
+        # ~20/4/4, franchise player in twilight
+        "hgt": 56, "stre": 62, "spd": 48, "jmp": 44, "endu": 60,
+        "ins": 68, "dnk": 44, "ft": 80, "fg": 78, "tp": 20,
+        "oiq": 74, "diq": 46, "drb": 52, "pss": 50, "reb": 48,
+    },
+    "Walker Kessler": {
+        # 23yo, UTA. Elite rim protector, limited offense
+        # ~12/10/3/3blk, elite defensive anchor
+        "hgt": 78, "stre": 70, "spd": 40, "jmp": 54, "endu": 66,
+        "ins": 56, "dnk": 60, "ft": 48, "fg": 48, "tp": 0,
+        "oiq": 52, "diq": 78, "drb": 28, "pss": 36, "reb": 76,
+    },
+    "Isaiah Hartenstein": {
+        # 27yo, OKC - lost WCF. Elite defensive center, smart passer
+        # ~12/9/4/2blk, excellent fit in Thunder system
+        "hgt": 72, "stre": 74, "spd": 46, "jmp": 54, "endu": 70,
+        "ins": 62, "dnk": 58, "ft": 56, "fg": 54, "tp": 18,
+        "oiq": 62, "diq": 72, "drb": 34, "pss": 56, "reb": 74,
+    },
+    "Luguentz Dort": {
+        # 26yo, OKC - lost WCF. Elite perimeter defender
+        # ~15/3/3, lockdown D, physical guard
+        "hgt": 52, "stre": 72, "spd": 68, "jmp": 66, "endu": 76,
+        "ins": 52, "dnk": 62, "ft": 60, "fg": 58, "tp": 58,
+        "oiq": 58, "diq": 80, "drb": 54, "pss": 44, "reb": 50,
+    },
+    "Cason Wallace": {
+        # 22yo, OKC. Elite two-way guard, improved scorer
+        # ~16/4/5, important piece for Thunder
+        "hgt": 50, "stre": 60, "spd": 70, "jmp": 64, "endu": 70,
+        "ins": 52, "dnk": 60, "ft": 64, "fg": 60, "tp": 58,
+        "oiq": 62, "diq": 74, "drb": 62, "pss": 60, "reb": 48,
+    },
+    "Amen Thompson": {
+        # 23yo, HOU. Elite athlete/defender, developing scorer
+        # ~15/8/5, elite physical tools
+        "hgt": 62, "stre": 68, "spd": 78, "jmp": 78, "endu": 70,
+        "ins": 54, "dnk": 76, "ft": 48, "fg": 50, "tp": 36,
+        "oiq": 58, "diq": 70, "drb": 58, "pss": 56, "reb": 66,
+    },
+    "Aaron Nesmith": {
+        # 26yo, IND. Elite 3&D wing, Pacers key piece
+        # ~15/5/3, premium wing defender
+        "hgt": 58, "stre": 66, "spd": 64, "jmp": 62, "endu": 72,
+        "ins": 52, "dnk": 60, "ft": 66, "fg": 60, "tp": 64,
+        "oiq": 60, "diq": 72, "drb": 52, "pss": 46, "reb": 54,
+    },
+    "Domantas Sabonis": {
+        "hgt": 68, "stre": 78, "spd": 42, "jmp": 44, "endu": 72,
+        "ins": 76, "dnk": 58, "ft": 62, "fg": 68, "tp": 28,
+        "oiq": 74, "diq": 48, "drb": 36, "pss": 74, "reb": 84,
+    },
+    "Zach Edey": {
+        # 23yo, MEM. Elite size/rebounder, developing skills
+        # ~15/11/2/2blk, dominant in paint
+        "hgt": 90, "stre": 82, "spd": 30, "jmp": 36, "endu": 62,
+        "ins": 64, "dnk": 58, "ft": 48, "fg": 52, "tp": 0,
+        "oiq": 52, "diq": 60, "drb": 24, "pss": 36, "reb": 80,
+    },
+    "Kevin Durant": {
+        # 37yo, HOU. Elite scorer but clearly aging
+        # ~22/7/4, still elite skill, athlete declining
+        "hgt": 76, "stre": 62, "spd": 52, "jmp": 58, "endu": 56,
+        "ins": 76, "dnk": 66, "ft": 80, "fg": 80, "tp": 46,
+        "oiq": 74, "diq": 46, "drb": 50, "pss": 54, "reb": 58,
+    },
+    "Kentavious Caldwell-Pope": {
+        # 33yo, MEM. Elite 3&D vet
+        # ~13/3/2, premier spot-up threat + defense
+        "hgt": 54, "stre": 60, "spd": 60, "jmp": 56, "endu": 68,
+        "ins": 46, "dnk": 50, "ft": 72, "fg": 60, "tp": 68,
+        "oiq": 60, "diq": 68, "drb": 46, "pss": 44, "reb": 44,
+    },
+    "Nikola Jovic": {
+        # 23yo, MIA. Emerging big, elite playmaker for position
+        # ~18/7/5, ascending player
+        "hgt": 68, "stre": 54, "spd": 58, "jmp": 54, "endu": 66,
+        "ins": 56, "dnk": 52, "ft": 64, "fg": 64, "tp": 60,
+        "oiq": 66, "diq": 56, "drb": 48, "pss": 64, "reb": 62,
+    },
+    "Damian Lillard": {
+        # 36yo, POR. Elite scorer but aging rapidly
+        # ~23/4/7, still elite off-ball/creation, declining athleticism
+        "hgt": 44, "stre": 50, "spd": 52, "jmp": 50, "endu": 58,
+        "ins": 56, "dnk": 46, "ft": 84, "fg": 72, "tp": 76,
+        "oiq": 78, "diq": 40, "drb": 66, "pss": 68, "reb": 42,
+    },
+    "Donovan Clingan": {
+        # 21yo, POR. Elite shot blocker, raw offensively
+        # ~10/8/3/3blk, enormous upside
+        "hgt": 82, "stre": 72, "spd": 38, "jmp": 56, "endu": 60,
+        "ins": 54, "dnk": 56, "ft": 44, "fg": 44, "tp": 0,
+        "oiq": 48, "diq": 72, "drb": 28, "pss": 36, "reb": 72,
+    },
+    "Tobias Harris": {
+        # 33yo, DET. Solid veteran, consistent scorer
+        # ~16/6/3, reliable mid-tier starter
+        "hgt": 62, "stre": 64, "spd": 54, "jmp": 54, "endu": 66,
+        "ins": 60, "dnk": 56, "ft": 70, "fg": 62, "tp": 58,
+        "oiq": 62, "diq": 54, "drb": 50, "pss": 48, "reb": 56,
+    },
+    "John Collins": {
+        # 27yo, LAC. Athletic big, inconsistent but talented
+        # ~16/8/2, athletic scorer
+        "hgt": 66, "stre": 68, "spd": 58, "jmp": 72, "endu": 64,
+        "ins": 62, "dnk": 74, "ft": 62, "fg": 60, "tp": 52,
+        "oiq": 58, "diq": 54, "drb": 42, "pss": 42, "reb": 66,
+    },
+    "Marcus Smart": {
+        # 31yo, LAL. Elite defender, playmaker
+        # ~12/4/6, one of best point-of-attack defenders
+        "hgt": 46, "stre": 66, "spd": 64, "jmp": 58, "endu": 70,
+        "ins": 50, "dnk": 52, "ft": 66, "fg": 52, "tp": 54,
+        "oiq": 68, "diq": 78, "drb": 62, "pss": 68, "reb": 50,
+    },
+    "Jaden McDaniels": {
+        # 25yo, MIN. Elite wing defender, improving offense
+        # ~16/5/3, defensive anchor for Wolves
+        "hgt": 64, "stre": 58, "spd": 68, "jmp": 64, "endu": 68,
+        "ins": 52, "dnk": 62, "ft": 62, "fg": 60, "tp": 56,
+        "oiq": 60, "diq": 76, "drb": 52, "pss": 48, "reb": 56,
+    },
+    "Naz Reid": {
+        # 26yo, MIN. Elite stretch big off bench
+        # ~17/7/3, exceptional 6th man
+        "hgt": 66, "stre": 68, "spd": 46, "jmp": 52, "endu": 62,
+        "ins": 62, "dnk": 60, "ft": 62, "fg": 62, "tp": 58,
+        "oiq": 62, "diq": 52, "drb": 36, "pss": 44, "reb": 62,
+    },
+    "Payton Pritchard": {
+        # 28yo, BOS. Elite shooter/playmaker, key Celtic piece
+        # ~18/3/5, best non-star off bench in NBA
+        "hgt": 36, "stre": 48, "spd": 64, "jmp": 52, "endu": 72,
+        "ins": 48, "dnk": 40, "ft": 74, "fg": 68, "tp": 76,
+        "oiq": 70, "diq": 56, "drb": 64, "pss": 68, "reb": 40,
+    },
+    "Derrick White": {
+        # 31yo, BOS. Elite versatile defender, solid scorer
+        # ~15/4/4, premier wing defender
+        "hgt": 54, "stre": 60, "spd": 66, "jmp": 62, "endu": 70,
+        "ins": 52, "dnk": 58, "ft": 68, "fg": 60, "tp": 62,
+        "oiq": 64, "diq": 76, "drb": 58, "pss": 58, "reb": 52,
+    },
+    "Jarace Walker": {
+        # 22yo, IND. Athletic PF, developing scorer
+        # ~14/7/3, elite upside
+        "hgt": 64, "stre": 68, "spd": 66, "jmp": 68, "endu": 66,
+        "ins": 54, "dnk": 68, "ft": 56, "fg": 54, "tp": 48,
+        "oiq": 58, "diq": 68, "drb": 50, "pss": 48, "reb": 62,
+    },
+    "Harrison Barnes": {
+        # 34yo, SAS - Finals. Veteran 3&D, key piece in Spurs run
+        # ~14/5/2, reliable, professional
+        "hgt": 64, "stre": 62, "spd": 56, "jmp": 56, "endu": 66,
+        "ins": 56, "dnk": 54, "ft": 68, "fg": 62, "tp": 62,
+        "oiq": 62, "diq": 58, "drb": 48, "pss": 46, "reb": 54,
+    },
+    "Jerami Grant": {
+        # 31yo, POR. Solid two-way wing, reliable scorer
+        # ~18/5/3, quality starting wing
+        "hgt": 62, "stre": 64, "spd": 60, "jmp": 62, "endu": 68,
+        "ins": 58, "dnk": 60, "ft": 66, "fg": 62, "tp": 58,
+        "oiq": 62, "diq": 64, "drb": 52, "pss": 46, "reb": 54,
+    },
+    "Fred VanVleet": {
+        # 32yo, HOU. Elite playmaker, shooting declined
+        # ~17/4/8, important veteran point guard
+        "hgt": 32, "stre": 52, "spd": 66, "jmp": 56, "endu": 68,
+        "ins": 50, "dnk": 38, "ft": 72, "fg": 62, "tp": 64,
+        "oiq": 74, "diq": 68, "drb": 64, "pss": 74, "reb": 40,
+    },
+    "Devin Vassell": {
+        # 25yo, SAS - Finals. Elite 3&D wing, key Spurs piece
+        # ~17/4/3, important contributor in Finals run
+        "hgt": 56, "stre": 56, "spd": 68, "jmp": 62, "endu": 68,
+        "ins": 50, "dnk": 56, "ft": 68, "fg": 62, "tp": 66,
+        "oiq": 62, "diq": 68, "drb": 54, "pss": 50, "reb": 46,
+    },
+    "Jalen Green": {
+        # 23yo, PHX. Elite scorer, inconsistent elsewhere
+        # ~23/5/4, elite scoring profile
+        "hgt": 50, "stre": 52, "spd": 76, "jmp": 74, "endu": 62,
+        "ins": 56, "dnk": 72, "ft": 68, "fg": 70, "tp": 62,
+        "oiq": 62, "diq": 48, "drb": 64, "pss": 52, "reb": 44,
+    },
+    "Pascal Siakam": {
+        # 31yo, IND. Elite scorer/passer for big
+        # ~22/8/5, All-Star starter caliber
+        "hgt": 66, "stre": 68, "spd": 62, "jmp": 62, "endu": 74,
+        "ins": 64, "dnk": 64, "ft": 66, "fg": 68, "tp": 44,
+        "oiq": 70, "diq": 56, "drb": 54, "pss": 60, "reb": 62,
+    },
+    "Dillon Brooks": {
+        # 29yo, PHX. Elite defender, limited offense
+        # ~14/4/2, premier physical perimeter defender
+        "hgt": 56, "stre": 64, "spd": 66, "jmp": 60, "endu": 72,
+        "ins": 48, "dnk": 56, "ft": 60, "fg": 54, "tp": 54,
+        "oiq": 56, "diq": 76, "drb": 52, "pss": 44, "reb": 48,
+    },
+    "Austin Reaves": {
+        # 27yo, LAL. Elite clutch scorer, smart player
+        # ~18/4/5, key Laker piece
+        "hgt": 52, "stre": 58, "spd": 64, "jmp": 58, "endu": 70,
+        "ins": 54, "dnk": 50, "ft": 74, "fg": 64, "tp": 64,
+        "oiq": 68, "diq": 60, "drb": 58, "pss": 60, "reb": 44,
+    },
+    "Paul Reed": {
+        # 26yo, DET. Athletic big, improving all around
+        # ~13/8/2/2blk, energetic center
+        "hgt": 68, "stre": 68, "spd": 58, "jmp": 66, "endu": 66,
+        "ins": 56, "dnk": 64, "ft": 52, "fg": 50, "tp": 22,
+        "oiq": 52, "diq": 64, "drb": 34, "pss": 40, "reb": 68,
+    },
+    "Keldon Johnson": {
+        # 26yo, SAS - Finals. Physical wing, key bench piece in Finals
+        # ~15/5/3, blue-collar contributor
+        "hgt": 56, "stre": 68, "spd": 64, "jmp": 62, "endu": 70,
+        "ins": 54, "dnk": 62, "ft": 62, "fg": 56, "tp": 54,
+        "oiq": 56, "diq": 60, "drb": 50, "pss": 44, "reb": 52,
+    },
+    "Dorian Finney-Smith": {
+        # 32yo, HOU. Elite 3&D vet, key role player
+        # ~12/5/2, premier defensive wing
+        "hgt": 60, "stre": 64, "spd": 60, "jmp": 58, "endu": 68,
+        "ins": 46, "dnk": 54, "ft": 64, "fg": 54, "tp": 62,
+        "oiq": 56, "diq": 72, "drb": 44, "pss": 42, "reb": 52,
+    },
+    "Kristaps Porzingis": {
+        # 30yo, GSW. Elite stretch big when healthy
+        # ~18/7/2/2blk, injury history significant
+        "hgt": 80, "stre": 60, "spd": 46, "jmp": 58, "endu": 44,
+        "ins": 66, "dnk": 66, "ft": 72, "fg": 66, "tp": 62,
+        "oiq": 62, "diq": 64, "drb": 40, "pss": 44, "reb": 64,
+    },
+    "Brandin Podziemski": {
+        # 23yo, GSW. Developing playmaker/shooter
+        # ~16/5/6, ascending young guard
+        "hgt": 48, "stre": 54, "spd": 66, "jmp": 58, "endu": 68,
+        "ins": 48, "dnk": 50, "ft": 66, "fg": 60, "tp": 62,
+        "oiq": 64, "diq": 58, "drb": 60, "pss": 62, "reb": 50,
+    },
+    "Michael Porter Jr.": {
+        # 27yo, BRK. Elite scorer, defensive liability
+        # ~20/8/2, elite scoring forward
+        "hgt": 70, "stre": 60, "spd": 56, "jmp": 60, "endu": 60,
+        "ins": 60, "dnk": 58, "ft": 68, "fg": 68, "tp": 72,
+        "oiq": 62, "diq": 44, "drb": 50, "pss": 44, "reb": 62,
+    },
+    "Bilal Coulibaly": {
+        # 21yo, WAS. Elite defensive prospect, improving scorer
+        # ~14/5/4, elite athlete/defender
+        "hgt": 62, "stre": 60, "spd": 74, "jmp": 70, "endu": 68,
+        "ins": 48, "dnk": 66, "ft": 58, "fg": 54, "tp": 50,
+        "oiq": 58, "diq": 74, "drb": 58, "pss": 54, "reb": 52,
+    },
+    "Miles Bridges": {
+        # 27yo, CHA. Physical scorer, improving with time
+        # ~19/7/3, athletic wing
+        "hgt": 60, "stre": 74, "spd": 68, "jmp": 72, "endu": 66,
+        "ins": 58, "dnk": 70, "ft": 60, "fg": 60, "tp": 56,
+        "oiq": 58, "diq": 54, "drb": 56, "pss": 46, "reb": 58,
+    },
+    "Jalen Wilson": {
+        # 24yo, BRK. Developing scorer, physical wing
+        # ~16/6/3, upside player
+        "hgt": 60, "stre": 62, "spd": 58, "jmp": 58, "endu": 62,
+        "ins": 52, "dnk": 56, "ft": 60, "fg": 58, "tp": 56,
+        "oiq": 56, "diq": 52, "drb": 46, "pss": 44, "reb": 54,
+    },
+    "Zaccharie Risacher": {
+        # 20yo, ATL. Elite prospect, developing rookie
+        # ~12/4/2, enormous ceiling
+        "hgt": 72, "stre": 52, "spd": 64, "jmp": 64, "endu": 62,
+        "ins": 46, "dnk": 60, "ft": 60, "fg": 54, "tp": 54,
+        "oiq": 56, "diq": 60, "drb": 52, "pss": 48, "reb": 56,
+    },
+    "Jabari Smith Jr.": {
+        # 23yo, HOU. Elite stretch big, improving defender
+        # ~16/8/3, key piece in Houston's future
+        "hgt": 72, "stre": 60, "spd": 52, "jmp": 54, "endu": 66,
+        "ins": 54, "dnk": 56, "ft": 64, "fg": 58, "tp": 62,
+        "oiq": 60, "diq": 60, "drb": 38, "pss": 42, "reb": 62,
+    },
+    "Peyton Watson": {
+        # 23yo, DEN. Athletic defender, developing scorer
+        # ~12/5/3, elite defender for position
+        "hgt": 66, "stre": 58, "spd": 70, "jmp": 70, "endu": 66,
+        "ins": 48, "dnk": 66, "ft": 56, "fg": 52, "tp": 50,
+        "oiq": 54, "diq": 70, "drb": 48, "pss": 44, "reb": 54,
+    },
+    "Tari Eason": {
+        # 24yo, HOU. Physical defender, developing scorer
+        # ~13/6/3, elite energy player
+        "hgt": 62, "stre": 70, "spd": 68, "jmp": 68, "endu": 68,
+        "ins": 52, "dnk": 66, "ft": 56, "fg": 54, "tp": 50,
+        "oiq": 56, "diq": 68, "drb": 48, "pss": 42, "reb": 58,
+    },
+    "Kyle Lowry": {
+        # 40yo, PHI. Veteran backup PG, leadership/IQ
+        # ~9/3/6, deeply declining athleticism
+        "hgt": 30, "stre": 58, "spd": 44, "jmp": 36, "endu": 50,
+        "ins": 42, "dnk": 30, "ft": 68, "fg": 52, "tp": 54,
+        "oiq": 72, "diq": 56, "drb": 52, "pss": 70, "reb": 40,
+    },
+    "Donte DiVincenzo": {
+        # 28yo, MIN. Reliable shooter/defender
+        # ~14/3/4, consistent role player
+        "hgt": 44, "stre": 56, "spd": 64, "jmp": 56, "endu": 66,
+        "ins": 44, "dnk": 48, "ft": 68, "fg": 56, "tp": 66,
+        "oiq": 58, "diq": 62, "drb": 52, "pss": 52, "reb": 42,
+    },
+    "Rudy Gobert": {
+        # Already defined above but make sure
+        "hgt": 84, "stre": 82, "spd": 38, "jmp": 52, "endu": 70,
+        "ins": 62, "dnk": 68, "ft": 48, "fg": 50, "tp": 0,
+        "oiq": 54, "diq": 84, "drb": 30, "pss": 40, "reb": 84,
+    },
+    "Jarrett Allen": {
+        # 27yo, CLE. Elite rim protector/rebounder
+        # ~14/11/2/2blk, excellent defensive anchor
+        "hgt": 76, "stre": 76, "spd": 46, "jmp": 58, "endu": 68,
+        "ins": 60, "dnk": 64, "ft": 52, "fg": 54, "tp": 0,
+        "oiq": 56, "diq": 68, "drb": 30, "pss": 40, "reb": 76,
+    },
+    "Onyeka Okongwu": {
+        # 25yo, ATL. Athletic defensive center, improving offense
+        # ~13/8/2/2blk, solid piece
+        "hgt": 66, "stre": 74, "spd": 54, "jmp": 64, "endu": 64,
+        "ins": 58, "dnk": 64, "ft": 52, "fg": 52, "tp": 0,
+        "oiq": 52, "diq": 66, "drb": 32, "pss": 42, "reb": 66,
+    },
+    "Mike Conley": {
+        # 38yo, MIN. Elite veteran PG, declining sharply
+        # ~10/3/6, still useful but near end
+        "hgt": 30, "stre": 44, "spd": 50, "jmp": 42, "endu": 48,
+        "ins": 40, "dnk": 28, "ft": 74, "fg": 58, "tp": 62,
+        "oiq": 72, "diq": 54, "drb": 52, "pss": 70, "reb": 34,
+    },
+    "Brook Lopez": {
+        # 36yo, LAC. Elite floor-spacer/rim protector
+        # ~13/6/3/2blk, veteran big
+        "hgt": 76, "stre": 70, "spd": 30, "jmp": 40, "endu": 54,
+        "ins": 62, "dnk": 52, "ft": 66, "fg": 54, "tp": 54,
+        "oiq": 60, "diq": 66, "drb": 28, "pss": 40, "reb": 60,
+    },
+    "Christian Braun": {
+        # 24yo, DEN. Elite energy wing, improving scorer
+        # ~14/5/3, lockdown defender, championship DNA
+        "hgt": 60, "stre": 62, "spd": 68, "jmp": 64, "endu": 72,
+        "ins": 50, "dnk": 60, "ft": 62, "fg": 56, "tp": 58,
+        "oiq": 58, "diq": 68, "drb": 52, "pss": 46, "reb": 50,
+    },
+    "Ty Jerome": {
+        # 27yo, MEM. Reliable backup PG, shooter
+        # ~14/3/6, quality depth
+        "hgt": 42, "stre": 46, "spd": 64, "jmp": 52, "endu": 64,
+        "ins": 44, "dnk": 38, "ft": 68, "fg": 58, "tp": 64,
+        "oiq": 64, "diq": 52, "drb": 58, "pss": 66, "reb": 36,
+    },
+    "Toumani Camara": {
+        # 24yo, POR. Developing two-way wing
+        # ~13/5/3, quality starter
+        "hgt": 60, "stre": 62, "spd": 64, "jmp": 60, "endu": 66,
+        "ins": 48, "dnk": 58, "ft": 62, "fg": 56, "tp": 56,
+        "oiq": 58, "diq": 66, "drb": 48, "pss": 48, "reb": 54,
+    },
+    "Sam Hauser": {
+        # 27yo, BOS. Elite spot-up shooter
+        # ~14/4/2, specialist value
+        "hgt": 62, "stre": 54, "spd": 54, "jmp": 48, "endu": 64,
+        "ins": 44, "dnk": 42, "ft": 72, "fg": 60, "tp": 76,
+        "oiq": 58, "diq": 52, "drb": 40, "pss": 42, "reb": 46,
+    },
+    "Max Strus": {
+        # 29yo, CLE. Reliable shooter/defender
+        # ~12/4/2, quality wing role player
+        "hgt": 52, "stre": 58, "spd": 60, "jmp": 56, "endu": 66,
+        "ins": 42, "dnk": 48, "ft": 68, "fg": 56, "tp": 66,
+        "oiq": 56, "diq": 58, "drb": 46, "pss": 42, "reb": 44,
+    },
+    "Jonathan Isaac": {
+        # 27yo, ORL. Elite length/athlete defender when healthy
+        # ~12/6/2/2blk, valuable piece
+        "hgt": 70, "stre": 60, "spd": 64, "jmp": 68, "endu": 48,
+        "ins": 48, "dnk": 62, "ft": 54, "fg": 48, "tp": 48,
+        "oiq": 54, "diq": 74, "drb": 42, "pss": 42, "reb": 56,
+    },
+    "Caleb Martin": {
+        # 30yo, DAL. Elite defensive wing, quality role player
+        # ~12/5/3, key championship DNA piece
+        "hgt": 54, "stre": 66, "spd": 64, "jmp": 60, "endu": 70,
+        "ins": 46, "dnk": 56, "ft": 62, "fg": 54, "tp": 58,
+        "oiq": 58, "diq": 70, "drb": 46, "pss": 44, "reb": 48,
+    },
+    "Naji Marshall": {
+        # 27yo, DAL. Solid two-way wing, reliable contributor
+        # ~11/5/3, quality depth piece
+        "hgt": 56, "stre": 62, "spd": 62, "jmp": 58, "endu": 66,
+        "ins": 46, "dnk": 54, "ft": 60, "fg": 52, "tp": 54,
+        "oiq": 56, "diq": 62, "drb": 46, "pss": 46, "reb": 48,
+    },
+    "Daniel Gafford": {
+        # 26yo, DAL. Elite lob threat/rim protector
+        # ~12/7/1/2blk, elite athletic finisher
+        "hgt": 70, "stre": 72, "spd": 56, "jmp": 74, "endu": 64,
+        "ins": 62, "dnk": 76, "ft": 44, "fg": 56, "tp": 0,
+        "oiq": 50, "diq": 62, "drb": 26, "pss": 34, "reb": 62,
+    },
+    "Al Horford": {
+        # 40yo, GSW. Veteran big, significant age decline
+        # ~10/5/3, near end of career
+        "hgt": 68, "stre": 68, "spd": 32, "jmp": 34, "endu": 46,
+        "ins": 54, "dnk": 40, "ft": 64, "fg": 52, "tp": 48,
+        "oiq": 68, "diq": 60, "drb": 30, "pss": 50, "reb": 56,
+    },
+    "Reed Sheppard": {
+        # 21yo, HOU. Elite prospect, developing guard
+        # ~12/3/4, high upside
+        "hgt": 44, "stre": 48, "spd": 68, "jmp": 58, "endu": 64,
+        "ins": 44, "dnk": 44, "ft": 72, "fg": 58, "tp": 64,
+        "oiq": 62, "diq": 60, "drb": 58, "pss": 62, "reb": 38,
+    },
+    "Andrew Nembhard": {
+        # 26yo, IND. Elite playmaker/defender for Pacers
+        # ~14/4/8, elite orchestrator
+        "hgt": 46, "stre": 54, "spd": 66, "jmp": 56, "endu": 68,
+        "ins": 46, "dnk": 46, "ft": 64, "fg": 56, "tp": 58,
+        "oiq": 66, "diq": 66, "drb": 60, "pss": 70, "reb": 40,
+    },
+    "Gradey Dick": {
+        # 22yo, TOR. Elite shooter, developing all-around
+        # ~15/4/2, elite scoring profile
+        "hgt": 60, "stre": 52, "spd": 62, "jmp": 58, "endu": 64,
+        "ins": 46, "dnk": 52, "ft": 70, "fg": 62, "tp": 68,
+        "oiq": 58, "diq": 54, "drb": 48, "pss": 44, "reb": 44,
+    },
+    "Matas Buzelis": {
+        # 21yo, CHI. High upside wing, developing
+        # ~12/5/3, elite athleticism/length
+        "hgt": 68, "stre": 52, "spd": 68, "jmp": 66, "endu": 62,
+        "ins": 46, "dnk": 62, "ft": 58, "fg": 52, "tp": 52,
+        "oiq": 54, "diq": 62, "drb": 50, "pss": 46, "reb": 54,
+    },
+    "Trayce Jackson-Davis": {
+        # 25yo, TOR. Elite finisher/defender, raw shooter
+        # ~14/8/3/2blk, excellent complementary big
+        "hgt": 68, "stre": 72, "spd": 50, "jmp": 60, "endu": 66,
+        "ins": 62, "dnk": 66, "ft": 56, "fg": 50, "tp": 0,
+        "oiq": 54, "diq": 66, "drb": 28, "pss": 42, "reb": 66,
+    },
+    "Yves Missi": {
+        # 21yo, NOP. Elite prospect, developing center
+        # ~12/8/2/2blk, raw but explosive
+        "hgt": 74, "stre": 64, "spd": 48, "jmp": 60, "endu": 60,
+        "ins": 56, "dnk": 62, "ft": 44, "fg": 46, "tp": 0,
+        "oiq": 48, "diq": 64, "drb": 28, "pss": 36, "reb": 68,
+    },
+    "Max Christie": {
+        # 23yo, DAL. Developing shooter/defender
+        # ~12/4/2, 3&D wing
+        "hgt": 60, "stre": 54, "spd": 62, "jmp": 56, "endu": 64,
+        "ins": 42, "dnk": 50, "ft": 66, "fg": 54, "tp": 62,
+        "oiq": 56, "diq": 60, "drb": 48, "pss": 42, "reb": 44,
+    },
+    "Santi Aldama": {
+        # 24yo, MEM. Versatile stretch big, solid scorer
+        # ~14/7/3, quality piece
+        "hgt": 68, "stre": 58, "spd": 52, "jmp": 52, "endu": 64,
+        "ins": 52, "dnk": 52, "ft": 64, "fg": 60, "tp": 58,
+        "oiq": 60, "diq": 52, "drb": 38, "pss": 48, "reb": 58,
+    },
+    "Bam Adebayo": {
+        # Already defined above
+        "hgt": 66, "stre": 78, "spd": 68, "jmp": 68, "endu": 66,
+        "ins": 70, "dnk": 70, "ft": 62, "fg": 66, "tp": 32,
+        "oiq": 68, "diq": 78, "drb": 46, "pss": 66, "reb": 74,
+    },
+    "Klay Thompson": {
+        # 36yo, DAL. Elite shooter, declining athleticism
+        # ~17/3/2, still dangerous spot-up shooter
+        "hgt": 58, "stre": 60, "spd": 50, "jmp": 50, "endu": 54,
+        "ins": 52, "dnk": 46, "ft": 72, "fg": 64, "tp": 78,
+        "oiq": 62, "diq": 54, "drb": 44, "pss": 42, "reb": 42,
+    },
+    "Duncan Robinson": {
+        # 30yo, DET. Elite spot-up shooter
+        # ~14/3/2, specialist value
+        "hgt": 64, "stre": 54, "spd": 58, "jmp": 48, "endu": 68,
+        "ins": 36, "dnk": 36, "ft": 76, "fg": 54, "tp": 78,
+        "oiq": 58, "diq": 44, "drb": 36, "pss": 40, "reb": 38,
+    },
+    "Khris Middleton": {
+        # 34yo, DAL. Veteran wing scorer, declining health
+        # ~16/5/4, reliable when available
+        "hgt": 60, "stre": 60, "spd": 48, "jmp": 48, "endu": 50,
+        "ins": 60, "dnk": 48, "ft": 76, "fg": 66, "tp": 56,
+        "oiq": 68, "diq": 54, "drb": 52, "pss": 52, "reb": 50,
+    },
+    "Patrick Williams": {
+        # 24yo, CHI. Athletic wing, developing scorer
+        # ~15/6/3, potential unlocked slowly
+        "hgt": 64, "stre": 66, "spd": 64, "jmp": 62, "endu": 66,
+        "ins": 52, "dnk": 60, "ft": 60, "fg": 54, "tp": 52,
+        "oiq": 56, "diq": 64, "drb": 50, "pss": 46, "reb": 54,
+    },
+    "Rui Hachimura": {
+        # 27yo, LAL. Physical scorer, solid contributor
+        # ~16/5/2, reliable piece
+        "hgt": 64, "stre": 68, "spd": 56, "jmp": 58, "endu": 64,
+        "ins": 58, "dnk": 58, "ft": 64, "fg": 58, "tp": 54,
+        "oiq": 56, "diq": 52, "drb": 44, "pss": 40, "reb": 52,
+    },
+    "Jonas Valanciunas": {
+        # 34yo, DEN. Veteran big, reliable rebounder/scorer
+        # ~14/11/2, productive backup
+        "hgt": 74, "stre": 80, "spd": 30, "jmp": 36, "endu": 60,
+        "ins": 68, "dnk": 52, "ft": 60, "fg": 58, "tp": 28,
+        "oiq": 58, "diq": 50, "drb": 30, "pss": 44, "reb": 78,
+    },
+    "Jared McCain": {
+        # 21yo, OKC - WCF. Explosive scoring guard off bench
+        # ~16/3/3, important piece for Thunder
+        "hgt": 44, "stre": 52, "spd": 70, "jmp": 66, "endu": 64,
+        "ins": 50, "dnk": 58, "ft": 68, "fg": 64, "tp": 64,
+        "oiq": 60, "diq": 56, "drb": 58, "pss": 52, "reb": 38,
+    },
+    "Alex Caruso": {
+        # 32yo, OKC - WCF. Elite defensive guard, key Thunder piece
+        # ~12/3/5, elite IQ/defender
+        "hgt": 44, "stre": 58, "spd": 66, "jmp": 60, "endu": 68,
+        "ins": 40, "dnk": 46, "ft": 66, "fg": 48, "tp": 54,
+        "oiq": 66, "diq": 78, "drb": 52, "pss": 58, "reb": 44,
+    },
+    "Keyonte George": {
+        # 22yo, UTA. Developing scorer/creator
+        # ~17/4/5, breakout potential
+        "hgt": 44, "stre": 48, "spd": 68, "jmp": 60, "endu": 62,
+        "ins": 52, "dnk": 52, "ft": 68, "fg": 62, "tp": 60,
+        "oiq": 62, "diq": 48, "drb": 62, "pss": 60, "reb": 38,
+    },
+    "DaRon Holmes II": {
+        # 22yo, DEN. Developing big, elite athlete
+        # ~12/5/2/2blk, high upside
+        "hgt": 68, "stre": 62, "spd": 54, "jmp": 66, "endu": 62,
+        "ins": 52, "dnk": 62, "ft": 52, "fg": 50, "tp": 30,
+        "oiq": 50, "diq": 64, "drb": 32, "pss": 38, "reb": 60,
+    },
+    "Noa Essengue": {
+        # 19yo, CHI. Elite prospect, ultra-raw
+        # ~8/4/2, enormous upside but not ready
+        "hgt": 70, "stre": 46, "spd": 66, "jmp": 68, "endu": 58,
+        "ins": 38, "dnk": 58, "ft": 50, "fg": 42, "tp": 40,
+        "oiq": 44, "diq": 56, "drb": 44, "pss": 40, "reb": 52,
+    },
+    "Ace Bailey": {
+        # 19yo, UTA. Elite prospect, developing wing
+        # ~10/5/2, top pick upside
+        "hgt": 68, "stre": 50, "spd": 66, "jmp": 66, "endu": 58,
+        "ins": 40, "dnk": 60, "ft": 56, "fg": 50, "tp": 50,
+        "oiq": 48, "diq": 56, "drb": 48, "pss": 44, "reb": 52,
+    },
+    "Jericho Sims": {
+        # 27yo, MIL. Athletic backup big
+        "hgt": 68, "stre": 72, "spd": 48, "jmp": 66, "endu": 60,
+        "ins": 50, "dnk": 62, "ft": 40, "fg": 44, "tp": 0,
+        "oiq": 44, "diq": 58, "drb": 28, "pss": 32, "reb": 64,
+    },
+    "Gary Trent Jr.": {
+        # 26yo, MIL. Elite shooter off the bench
+        # ~16/3/2, specialist value
+        "hgt": 46, "stre": 56, "spd": 64, "jmp": 58, "endu": 64,
+        "ins": 38, "dnk": 48, "ft": 72, "fg": 56, "tp": 70,
+        "oiq": 56, "diq": 52, "drb": 44, "pss": 36, "reb": 36,
+    },
+    "Kyle Filipowski": {
+        # 22yo, UTA. Skilled stretch big, improving
+        # ~14/6/3, developing prospect
+        "hgt": 76, "stre": 54, "spd": 46, "jmp": 48, "endu": 62,
+        "ins": 52, "dnk": 50, "ft": 64, "fg": 58, "tp": 56,
+        "oiq": 58, "diq": 52, "drb": 36, "pss": 46, "reb": 58,
+    },
+    "Scoot Henderson": {
+        # 21yo, POR. Developing guard, impressive athleticism
+        # ~15/4/7, struggles with efficiency
+        "hgt": 44, "stre": 56, "spd": 78, "jmp": 68, "endu": 66,
+        "ins": 54, "dnk": 64, "ft": 60, "fg": 52, "tp": 46,
+        "oiq": 58, "diq": 56, "drb": 68, "pss": 62, "reb": 40,
+    },
+    "Isaiah Hartenstein": {
+        "hgt": 72, "stre": 74, "spd": 46, "jmp": 54, "endu": 70,
+        "ins": 62, "dnk": 58, "ft": 56, "fg": 54, "tp": 18,
+        "oiq": 62, "diq": 72, "drb": 34, "pss": 56, "reb": 74,
+    },
+    "Mitchell Robinson": {
+        # 27yo, NYK - Finals. Elite rim protector, glass cleaner
+        # ~10/9/1/3blk, defensive force when healthy
+        "hgt": 78, "stre": 76, "spd": 48, "jmp": 68, "endu": 52,
+        "ins": 56, "dnk": 66, "ft": 36, "fg": 48, "tp": 0,
+        "oiq": 48, "diq": 68, "drb": 26, "pss": 32, "reb": 76,
+    },
+    "Karl-Anthony Towns": {
+        "hgt": 72, "stre": 72, "spd": 50, "jmp": 56, "endu": 70,
+        "ins": 78, "dnk": 72, "ft": 78, "fg": 74, "tp": 76,
+        "oiq": 76, "diq": 56, "drb": 44, "pss": 56, "reb": 78,
+    },
+    "DeMar DeRozan": {
+        "hgt": 56, "stre": 62, "spd": 48, "jmp": 44, "endu": 60,
+        "ins": 68, "dnk": 44, "ft": 80, "fg": 78, "tp": 20,
+        "oiq": 74, "diq": 46, "drb": 52, "pss": 50, "reb": 48,
+    },
+    "Domantas Sabonis": {
+        "hgt": 68, "stre": 78, "spd": 42, "jmp": 44, "endu": 72,
+        "ins": 76, "dnk": 58, "ft": 62, "fg": 68, "tp": 28,
+        "oiq": 74, "diq": 48, "drb": 36, "pss": 74, "reb": 84,
+    },
+    "Rudy Gobert": {
+        "hgt": 84, "stre": 82, "spd": 38, "jmp": 52, "endu": 70,
+        "ins": 62, "dnk": 68, "ft": 48, "fg": 50, "tp": 0,
+        "oiq": 54, "diq": 84, "drb": 30, "pss": 40, "reb": 84,
+    },
+    "Nikola Jokic": {
+        "hgt": 69, "stre": 88, "spd": 36, "jmp": 28, "endu": 66,
+        "ins": 88, "dnk": 72, "ft": 68, "fg": 82, "tp": 44,
+        "oiq": 92, "diq": 46, "drb": 42, "pss": 86, "reb": 88,
+    },
+    "Kyle Kuzma": {
+        # 31yo, MIL. Physical scorer/rebounder
+        "hgt": 66, "stre": 64, "spd": 56, "jmp": 58, "endu": 64,
+        "ins": 58, "dnk": 56, "ft": 60, "fg": 58, "tp": 50,
+        "oiq": 58, "diq": 48, "drb": 46, "pss": 46, "reb": 58,
+    },
+    "Tyus Jones": {
+        # 30yo, DEN. Quality backup PG, elite playmaker/defender
+        "hgt": 34, "stre": 48, "spd": 64, "jmp": 50, "endu": 66,
+        "ins": 42, "dnk": 36, "ft": 68, "fg": 52, "tp": 54,
+        "oiq": 66, "diq": 62, "drb": 58, "pss": 70, "reb": 34,
+    },
+    "Kobe Brown": {
+        # 24yo, IND. Developing physical wing
+        "hgt": 60, "stre": 66, "spd": 58, "jmp": 56, "endu": 66,
+        "ins": 50, "dnk": 54, "ft": 58, "fg": 54, "tp": 54,
+        "oiq": 54, "diq": 58, "drb": 46, "pss": 44, "reb": 52,
+    },
+    "Alex Caruso": {
+        "hgt": 44, "stre": 58, "spd": 66, "jmp": 60, "endu": 68,
+        "ins": 40, "dnk": 46, "ft": 66, "fg": 48, "tp": 54,
+        "oiq": 66, "diq": 78, "drb": 52, "pss": 58, "reb": 44,
+    },
+    "Isaiah Joe": {
+        # 25yo, OKC. Elite shooter off bench
+        "hgt": 44, "stre": 46, "spd": 64, "jmp": 58, "endu": 62,
+        "ins": 36, "dnk": 44, "ft": 70, "fg": 54, "tp": 70,
+        "oiq": 56, "diq": 56, "drb": 44, "pss": 40, "reb": 36,
+    },
+    "Rob Williams III": {
+        # 27yo, POR. Elite rim protector when healthy, injury-plagued
+        "hgt": 72, "stre": 70, "spd": 52, "jmp": 68, "endu": 42,
+        "ins": 58, "dnk": 64, "ft": 46, "fg": 48, "tp": 0,
+        "oiq": 50, "diq": 70, "drb": 30, "pss": 36, "reb": 66,
+    },
+    "Gary Payton II": {
+        # 33yo, GSW. Elite defensive guard, declining athleticism
+        "hgt": 42, "stre": 56, "spd": 62, "jmp": 58, "endu": 60,
+        "ins": 38, "dnk": 48, "ft": 56, "fg": 48, "tp": 52,
+        "oiq": 58, "diq": 74, "drb": 48, "pss": 48, "reb": 42,
+    },
+    "Herbert Jones": {
+        # 26yo, NOP. Elite wing defender, limited offense
+        "hgt": 60, "stre": 64, "spd": 66, "jmp": 60, "endu": 68,
+        "ins": 44, "dnk": 54, "ft": 56, "fg": 48, "tp": 50,
+        "oiq": 56, "diq": 74, "drb": 46, "pss": 46, "reb": 50,
+    },
+    "Grant Williams": {
+        # 27yo, CHA. Physical wing, 3&D
+        "hgt": 56, "stre": 68, "spd": 56, "jmp": 52, "endu": 66,
+        "ins": 46, "dnk": 48, "ft": 64, "fg": 52, "tp": 58,
+        "oiq": 58, "diq": 62, "drb": 40, "pss": 42, "reb": 50,
+    },
+    "R.J. Barrett": {
+        # 25yo, TOR. Developing scorer, improving
+        "hgt": 62, "stre": 66, "spd": 62, "jmp": 62, "endu": 70,
+        "ins": 58, "dnk": 60, "ft": 64, "fg": 60, "tp": 52,
+        "oiq": 60, "diq": 52, "drb": 56, "pss": 48, "reb": 52,
+    },
+    "Dennis Schroder": {
+        # 33yo, CLE. Veteran backup PG
+        "hgt": 36, "stre": 52, "spd": 68, "jmp": 60, "endu": 62,
+        "ins": 52, "dnk": 54, "ft": 68, "fg": 56, "tp": 56,
+        "oiq": 60, "diq": 52, "drb": 60, "pss": 60, "reb": 36,
+    },
+    "Ayo Dosunmu": {
+        # 25yo, MIN. Physical guard, developing scorer
+        "hgt": 48, "stre": 58, "spd": 62, "jmp": 56, "endu": 66,
+        "ins": 46, "dnk": 52, "ft": 60, "fg": 52, "tp": 52,
+        "oiq": 58, "diq": 62, "drb": 52, "pss": 54, "reb": 44,
+    },
+    "Darius Garland": {
+        "hgt": 38, "stre": 44, "spd": 74, "jmp": 56, "endu": 66,
+        "ins": 54, "dnk": 44, "ft": 76, "fg": 70, "tp": 70,
+        "oiq": 76, "diq": 48, "drb": 72, "pss": 80, "reb": 40,
+    },
+    "Cam Whitmore": {
+        # 22yo, WAS. Explosive scorer, physical wing
+        "hgt": 60, "stre": 66, "spd": 70, "jmp": 70, "endu": 62,
+        "ins": 56, "dnk": 68, "ft": 60, "fg": 60, "tp": 54,
+        "oiq": 56, "diq": 54, "drb": 52, "pss": 44, "reb": 52,
+    },
+    "T.J. McConnell": {
+        # 34yo, IND. Elite backup PG, great IQ
+        "hgt": 30, "stre": 50, "spd": 60, "jmp": 44, "endu": 64,
+        "ins": 44, "dnk": 30, "ft": 62, "fg": 52, "tp": 38,
+        "oiq": 70, "diq": 60, "drb": 56, "pss": 70, "reb": 36,
+    },
+    "Obi Toppin": {
+        # 27yo, IND. Athletic big, improving
+        "hgt": 62, "stre": 64, "spd": 58, "jmp": 70, "endu": 58,
+        "ins": 52, "dnk": 70, "ft": 58, "fg": 56, "tp": 52,
+        "oiq": 54, "diq": 48, "drb": 38, "pss": 38, "reb": 52,
+    },
+    "Kon Knueppel": {
+        # 20yo, CHA. Skilled scoring wing
+        "hgt": 62, "stre": 50, "spd": 58, "jmp": 54, "endu": 58,
+        "ins": 42, "dnk": 46, "ft": 68, "fg": 58, "tp": 60,
+        "oiq": 58, "diq": 52, "drb": 48, "pss": 46, "reb": 46,
+    },
+    "Cody Williams": {
+        # 20yo, UTA. Athletic wing, raw
+        "hgt": 64, "stre": 48, "spd": 66, "jmp": 64, "endu": 56,
+        "ins": 38, "dnk": 56, "ft": 54, "fg": 46, "tp": 46,
+        "oiq": 48, "diq": 56, "drb": 48, "pss": 44, "reb": 50,
+    },
+    "Scotty Pippen Jr.": {
+        # 25yo, MEM. Quick scoring guard
+        "hgt": 34, "stre": 44, "spd": 70, "jmp": 60, "endu": 60,
+        "ins": 46, "dnk": 50, "ft": 66, "fg": 56, "tp": 56,
+        "oiq": 60, "diq": 48, "drb": 58, "pss": 58, "reb": 36,
+    },
+    "Jalen Suggs": {
+        "hgt": 52, "stre": 62, "spd": 72, "jmp": 68, "endu": 72,
+        "ins": 54, "dnk": 66, "ft": 64, "fg": 60, "tp": 58,
+        "oiq": 64, "diq": 76, "drb": 64, "pss": 64, "reb": 50,
+    },
+    "Nikola Topic": {
+        # 20yo, OKC. Developing PG prospect
+        "hgt": 54, "stre": 50, "spd": 62, "jmp": 54, "endu": 58,
+        "ins": 44, "dnk": 46, "ft": 60, "fg": 52, "tp": 50,
+        "oiq": 58, "diq": 52, "drb": 58, "pss": 64, "reb": 42,
+    },
+    "Isaiah Collier": {
+        # 21yo, UTA. Athletic PG, developing
+        "hgt": 44, "stre": 52, "spd": 72, "jmp": 60, "endu": 60,
+        "ins": 46, "dnk": 54, "ft": 58, "fg": 50, "tp": 46,
+        "oiq": 56, "diq": 56, "drb": 62, "pss": 62, "reb": 36,
+    },
+    "Lauri Markkanen": {
+        "hgt": 74, "stre": 62, "spd": 52, "jmp": 56, "endu": 68,
+        "ins": 66, "dnk": 60, "ft": 74, "fg": 72, "tp": 72,
+        "oiq": 70, "diq": 54, "drb": 44, "pss": 48, "reb": 68,
+    },
+    "Jordan Clarkson": {
+        # 34yo, NYK - Finals. Veteran scorer
+        "hgt": 44, "stre": 52, "spd": 60, "jmp": 58, "endu": 60,
+        "ins": 52, "dnk": 52, "ft": 68, "fg": 60, "tp": 60,
+        "oiq": 60, "diq": 42, "drb": 54, "pss": 50, "reb": 38,
+    },
+    "Bogdan Bogdanovic": {
+        # 35yo, LAC. Veteran scorer
+        "hgt": 46, "stre": 52, "spd": 50, "jmp": 46, "endu": 56,
+        "ins": 52, "dnk": 38, "ft": 72, "fg": 62, "tp": 66,
+        "oiq": 62, "diq": 44, "drb": 50, "pss": 52, "reb": 38,
+    },
+    "Matisse Thybulle": {
+        # 28yo, POR. Elite defensive specialist
+        "hgt": 56, "stre": 56, "spd": 70, "jmp": 66, "endu": 62,
+        "ins": 34, "dnk": 52, "ft": 52, "fg": 40, "tp": 48,
+        "oiq": 50, "diq": 78, "drb": 46, "pss": 40, "reb": 44,
+    },
+    "Jonathan Kuminga": {
+        # 23yo, ATL. Athletic scorer, developing
+        "hgt": 62, "stre": 68, "spd": 68, "jmp": 70, "endu": 62,
+        "ins": 52, "dnk": 70, "ft": 58, "fg": 56, "tp": 46,
+        "oiq": 52, "diq": 52, "drb": 52, "pss": 42, "reb": 52,
+    },
+    "Keyonte George": {
+        "hgt": 44, "stre": 48, "spd": 68, "jmp": 60, "endu": 62,
+        "ins": 52, "dnk": 52, "ft": 68, "fg": 62, "tp": 60,
+        "oiq": 62, "diq": 48, "drb": 62, "pss": 60, "reb": 38,
+    },
+    "Dereck Lively II": {
+        # 21yo, DAL. Elite rim protector, developing offense
+        "hgt": 78, "stre": 68, "spd": 52, "jmp": 66, "endu": 62,
+        "ins": 54, "dnk": 60, "ft": 44, "fg": 46, "tp": 0,
+        "oiq": 50, "diq": 66, "drb": 26, "pss": 36, "reb": 64,
+    },
+    "Immanuel Quickley": {
+        "hgt": 46, "stre": 52, "spd": 74, "jmp": 64, "endu": 68,
+        "ins": 56, "dnk": 58, "ft": 74, "fg": 70, "tp": 68,
+        "oiq": 72, "diq": 58, "drb": 70, "pss": 72, "reb": 44,
+    },
+    "Jaime Jaquez Jr.": {
+        # 24yo, MIA. Physical wing, reliable scorer
+        "hgt": 58, "stre": 62, "spd": 58, "jmp": 56, "endu": 66,
+        "ins": 48, "dnk": 52, "ft": 64, "fg": 54, "tp": 52,
+        "oiq": 58, "diq": 58, "drb": 48, "pss": 46, "reb": 48,
+    },
+    "Jaxson Hayes": {
+        # 26yo, LAL. Athletic center, limited offense
+        "hgt": 72, "stre": 64, "spd": 56, "jmp": 66, "endu": 60,
+        "ins": 50, "dnk": 64, "ft": 44, "fg": 44, "tp": 0,
+        "oiq": 46, "diq": 58, "drb": 28, "pss": 34, "reb": 56,
+    },
+    "Joe Ingles": {
+        # 38yo, MIN. Veteran shooter, declining
+        "hgt": 50, "stre": 44, "spd": 36, "jmp": 30, "endu": 44,
+        "ins": 36, "dnk": 22, "ft": 72, "fg": 52, "tp": 60,
+        "oiq": 66, "diq": 42, "drb": 40, "pss": 58, "reb": 36,
+    },
+    "D'Angelo Russell": {
+        # 30yo, WAS. Crafty scorer/creator
+        "hgt": 42, "stre": 46, "spd": 58, "jmp": 50, "endu": 56,
+        "ins": 52, "dnk": 38, "ft": 72, "fg": 60, "tp": 64,
+        "oiq": 68, "diq": 38, "drb": 60, "pss": 64, "reb": 36,
+    },
+    "Goga Bitadze": {
+        # 26yo, ORL. Reliable center
+        "hgt": 70, "stre": 70, "spd": 38, "jmp": 44, "endu": 60,
+        "ins": 56, "dnk": 50, "ft": 54, "fg": 50, "tp": 18,
+        "oiq": 52, "diq": 58, "drb": 28, "pss": 42, "reb": 60,
+    },
+    "Kris Murray": {
+        # 24yo, POR. Developing wing
+        "hgt": 66, "stre": 58, "spd": 56, "jmp": 54, "endu": 62,
+        "ins": 48, "dnk": 52, "ft": 62, "fg": 54, "tp": 54,
+        "oiq": 54, "diq": 56, "drb": 42, "pss": 42, "reb": 52,
+    },
+    "Larry Nance Jr.": {
+        # 32yo, CLE. Physical big off bench
+        "hgt": 64, "stre": 68, "spd": 54, "jmp": 60, "endu": 58,
+        "ins": 50, "dnk": 58, "ft": 56, "fg": 50, "tp": 36,
+        "oiq": 54, "diq": 60, "drb": 36, "pss": 44, "reb": 58,
+    },
+    "Naz Reid": {
+        "hgt": 66, "stre": 68, "spd": 46, "jmp": 52, "endu": 62,
+        "ins": 62, "dnk": 60, "ft": 62, "fg": 62, "tp": 58,
+        "oiq": 62, "diq": 52, "drb": 36, "pss": 44, "reb": 62,
+    },
+    "Jabari Smith Jr.": {
+        "hgt": 72, "stre": 60, "spd": 52, "jmp": 54, "endu": 66,
+        "ins": 54, "dnk": 56, "ft": 64, "fg": 58, "tp": 62,
+        "oiq": 60, "diq": 60, "drb": 38, "pss": 42, "reb": 62,
+    },
+    "Ben Sheppard": {
+        # 24yo, IND. Developing 3&D wing
+        "hgt": 58, "stre": 54, "spd": 60, "jmp": 56, "endu": 64,
+        "ins": 42, "dnk": 48, "ft": 66, "fg": 56, "tp": 62,
+        "oiq": 56, "diq": 58, "drb": 46, "pss": 44, "reb": 42,
+    },
+    "Dalton Knecht": {
+        # 23yo, LAL. Elite shooter, developing
+        "hgt": 56, "stre": 56, "spd": 60, "jmp": 60, "endu": 62,
+        "ins": 44, "dnk": 52, "ft": 68, "fg": 58, "tp": 66,
+        "oiq": 54, "diq": 50, "drb": 46, "pss": 40, "reb": 44,
+    },
+    "Davion Mitchell": {
+        # 26yo, MIA. Elite defensive PG
+        "hgt": 40, "stre": 56, "spd": 66, "jmp": 56, "endu": 62,
+        "ins": 42, "dnk": 44, "ft": 62, "fg": 50, "tp": 52,
+        "oiq": 56, "diq": 70, "drb": 52, "pss": 56, "reb": 36,
+    },
+    "Precious Achiuwa": {
+        # 26yo, SAC. Athletic big off bench
+        "hgt": 66, "stre": 70, "spd": 54, "jmp": 62, "endu": 60,
+        "ins": 50, "dnk": 60, "ft": 50, "fg": 46, "tp": 26,
+        "oiq": 48, "diq": 58, "drb": 32, "pss": 36, "reb": 60,
+    },
+    "Taurean Prince": {
+        # 31yo, MIL. Reliable 3&D wing
+        "hgt": 58, "stre": 62, "spd": 58, "jmp": 54, "endu": 62,
+        "ins": 44, "dnk": 50, "ft": 64, "fg": 52, "tp": 60,
+        "oiq": 54, "diq": 56, "drb": 44, "pss": 40, "reb": 44,
+    },
+    "Bradley Beal": {
+        # 33yo, LAC. Declining elite scorer, injury history
+        "hgt": 50, "stre": 60, "spd": 56, "jmp": 54, "endu": 50,
+        "ins": 60, "dnk": 50, "ft": 76, "fg": 66, "tp": 54,
+        "oiq": 66, "diq": 46, "drb": 56, "pss": 52, "reb": 44,
+    },
+    "Jusuf Nurkic": {
+        # 31yo, UTA. Reliable center, declining
+        "hgt": 72, "stre": 80, "spd": 30, "jmp": 32, "endu": 58,
+        "ins": 62, "dnk": 48, "ft": 54, "fg": 54, "tp": 14,
+        "oiq": 56, "diq": 54, "drb": 30, "pss": 44, "reb": 68,
+    },
+    "Trey Murphy III": {
+        "hgt": 64, "stre": 58, "spd": 66, "jmp": 62, "endu": 68,
+        "ins": 52, "dnk": 58, "ft": 74, "fg": 64, "tp": 72,
+        "oiq": 62, "diq": 60, "drb": 52, "pss": 46, "reb": 52,
+    },
+    "Quentin Grimes": {
+        # 25yo, PHI. Solid 3&D wing
+        "hgt": 52, "stre": 56, "spd": 62, "jmp": 58, "endu": 64,
+        "ins": 38, "dnk": 48, "ft": 66, "fg": 52, "tp": 64,
+        "oiq": 54, "diq": 60, "drb": 46, "pss": 42, "reb": 40,
+    },
+    "Andre Drummond": {
+        # 32yo, PHI. Veteran energy big
+        "hgt": 72, "stre": 84, "spd": 38, "jmp": 48, "endu": 58,
+        "ins": 58, "dnk": 58, "ft": 38, "fg": 44, "tp": 0,
+        "oiq": 42, "diq": 52, "drb": 26, "pss": 30, "reb": 76,
+    },
+    "Jaylen Wells": {
+        # 23yo, MEM. Developing wing
+        "hgt": 58, "stre": 58, "spd": 62, "jmp": 58, "endu": 64,
+        "ins": 42, "dnk": 52, "ft": 62, "fg": 52, "tp": 56,
+        "oiq": 52, "diq": 58, "drb": 44, "pss": 40, "reb": 44,
+    },
+    "Jaylon Tyson": {
+        # 23yo, CLE. Developing scorer
+        "hgt": 58, "stre": 56, "spd": 58, "jmp": 56, "endu": 62,
+        "ins": 46, "dnk": 52, "ft": 62, "fg": 54, "tp": 54,
+        "oiq": 52, "diq": 52, "drb": 48, "pss": 40, "reb": 46,
+    },
+    "Josh Green": {
+        # 25yo, CHA. Athletic defensive wing
+        "hgt": 60, "stre": 60, "spd": 70, "jmp": 66, "endu": 66,
+        "ins": 44, "dnk": 62, "ft": 58, "fg": 52, "tp": 52,
+        "oiq": 52, "diq": 66, "drb": 48, "pss": 42, "reb": 48,
+    },
+    "GG Jackson II": {
+        # 21yo, MEM. Scoring forward, raw defender
+        "hgt": 64, "stre": 52, "spd": 56, "jmp": 58, "endu": 58,
+        "ins": 50, "dnk": 54, "ft": 56, "fg": 56, "tp": 48,
+        "oiq": 54, "diq": 44, "drb": 46, "pss": 42, "reb": 50,
+    },
+    "Jrue Holiday": {
+        "hgt": 52, "stre": 66, "spd": 66, "jmp": 62, "endu": 68,
+        "ins": 60, "dnk": 58, "ft": 68, "fg": 62, "tp": 62,
+        "oiq": 70, "diq": 80, "drb": 60, "pss": 66, "reb": 50,
+    },
+    "Nicolas Batum": {
+        # 37yo, LAC. Veteran wing
+        "hgt": 66, "stre": 56, "spd": 44, "jmp": 40, "endu": 50,
+        "ins": 40, "dnk": 36, "ft": 62, "fg": 50, "tp": 54,
+        "oiq": 60, "diq": 56, "drb": 38, "pss": 46, "reb": 46,
+    },
+    "Mikal Bridges": {
+        "hgt": 60, "stre": 66, "spd": 70, "jmp": 66, "endu": 76,
+        "ins": 58, "dnk": 62, "ft": 68, "fg": 70, "tp": 68,
+        "oiq": 70, "diq": 76, "drb": 60, "pss": 56, "reb": 56,
+    },
+    "Josh Hart": {
+        "hgt": 54, "stre": 70, "spd": 68, "jmp": 64, "endu": 82,
+        "ins": 58, "dnk": 62, "ft": 62, "fg": 58, "tp": 56,
+        "oiq": 64, "diq": 72, "drb": 56, "pss": 62, "reb": 72,
+    },
+    "Collin Sexton": {
+        # 27yo, CHI. Explosive scorer off bench
+        "hgt": 38, "stre": 56, "spd": 72, "jmp": 64, "endu": 62,
+        "ins": 56, "dnk": 58, "ft": 72, "fg": 62, "tp": 56,
+        "oiq": 58, "diq": 44, "drb": 62, "pss": 50, "reb": 36,
+    },
+    "Russell Westbrook": {
+        # 37yo, SAC. Declining icon
+        "hgt": 44, "stre": 66, "spd": 62, "jmp": 62, "endu": 54,
+        "ins": 52, "dnk": 58, "ft": 62, "fg": 46, "tp": 32,
+        "oiq": 54, "diq": 44, "drb": 58, "pss": 62, "reb": 52,
+    },
+    "Simone Fontecchio": {
+        # 29yo, MIA. Reliable shooter/scorer
+        "hgt": 62, "stre": 56, "spd": 56, "jmp": 52, "endu": 60,
+        "ins": 46, "dnk": 46, "ft": 68, "fg": 56, "tp": 62,
+        "oiq": 56, "diq": 52, "drb": 44, "pss": 42, "reb": 44,
+    },
+    "GG Jackson II": {
+        "hgt": 64, "stre": 52, "spd": 56, "jmp": 58, "endu": 58,
+        "ins": 50, "dnk": 54, "ft": 56, "fg": 56, "tp": 48,
+        "oiq": 54, "diq": 44, "drb": 46, "pss": 42, "reb": 50,
+    },
+    "Kel'el Ware": {
+        # 21yo, MIA. Athletic center
+        "hgt": 74, "stre": 64, "spd": 48, "jmp": 60, "endu": 58,
+        "ins": 52, "dnk": 60, "ft": 46, "fg": 46, "tp": 0,
+        "oiq": 46, "diq": 58, "drb": 26, "pss": 34, "reb": 62,
+    },
+    "Tristan da Silva": {
+        # 24yo, ORL. Developing stretch forward
+        "hgt": 64, "stre": 56, "spd": 58, "jmp": 54, "endu": 62,
+        "ins": 44, "dnk": 48, "ft": 64, "fg": 54, "tp": 60,
+        "oiq": 54, "diq": 52, "drb": 46, "pss": 44, "reb": 46,
+    },
+    "Anthony Black": {
+        # 21yo, ORL. Athletic guard, developing scorer
+        "hgt": 58, "stre": 56, "spd": 66, "jmp": 62, "endu": 62,
+        "ins": 46, "dnk": 56, "ft": 56, "fg": 50, "tp": 48,
+        "oiq": 58, "diq": 64, "drb": 56, "pss": 58, "reb": 46,
+    },
+    "Taylor Hendricks": {
+        # 21yo, MEM. Athletic big, developing
+        "hgt": 68, "stre": 54, "spd": 60, "jmp": 64, "endu": 58,
+        "ins": 44, "dnk": 58, "ft": 54, "fg": 48, "tp": 46,
+        "oiq": 48, "diq": 60, "drb": 34, "pss": 38, "reb": 54,
+    },
+    "Mason Plumlee": {
+        # 35yo, SAS - Finals. Veteran backup big
+        "hgt": 68, "stre": 70, "spd": 38, "jmp": 42, "endu": 56,
+        "ins": 52, "dnk": 48, "ft": 48, "fg": 46, "tp": 0,
+        "oiq": 52, "diq": 56, "drb": 30, "pss": 46, "reb": 60,
+    },
+    "Julian Champagnie": {
+        # 24yo, SAS - Finals. Elite shooter
+        "hgt": 60, "stre": 54, "spd": 58, "jmp": 56, "endu": 60,
+        "ins": 36, "dnk": 48, "ft": 70, "fg": 52, "tp": 66,
+        "oiq": 52, "diq": 52, "drb": 40, "pss": 36, "reb": 42,
+    },
+    "Grayson Allen": {
+        # 29yo, PHX. Elite 3-point specialist
+        "hgt": 46, "stre": 54, "spd": 60, "jmp": 52, "endu": 62,
+        "ins": 38, "dnk": 42, "ft": 72, "fg": 54, "tp": 70,
+        "oiq": 56, "diq": 50, "drb": 44, "pss": 40, "reb": 38,
+    },
+    "Miles McBride": {
+        # 25yo, NYK - Finals. Quality defensive guard
+        "hgt": 40, "stre": 54, "spd": 64, "jmp": 56, "endu": 64,
+        "ins": 40, "dnk": 44, "ft": 64, "fg": 52, "tp": 58,
+        "oiq": 58, "diq": 68, "drb": 56, "pss": 58, "reb": 36,
+    },
+    "Jaken Brunson": {
+        # Duplicate key guard, skip
+    },
+    "Moritz Wagner": {
+        # 28yo, ORL. Physical scoring big
+        "hgt": 68, "stre": 66, "spd": 42, "jmp": 46, "endu": 56,
+        "ins": 56, "dnk": 50, "ft": 58, "fg": 52, "tp": 44,
+        "oiq": 52, "diq": 48, "drb": 28, "pss": 40, "reb": 58,
+    },
+    "Caris LeVert": {
+        # 30yo, DET. Reliable scorer off bench
+        "hgt": 50, "stre": 52, "spd": 64, "jmp": 60, "endu": 58,
+        "ins": 54, "dnk": 54, "ft": 68, "fg": 58, "tp": 54,
+        "oiq": 60, "diq": 46, "drb": 58, "pss": 52, "reb": 40,
+    },
+    "Isaiah Stewart": {
+        # 24yo, DET. Physical big, developing offense
+        "hgt": 64, "stre": 74, "spd": 46, "jmp": 54, "endu": 64,
+        "ins": 52, "dnk": 54, "ft": 52, "fg": 48, "tp": 40,
+        "oiq": 48, "diq": 60, "drb": 30, "pss": 36, "reb": 62,
+    },
+    "Deni Avdija": {
+        "hgt": 64, "stre": 64, "spd": 62, "jmp": 58, "endu": 70,
+        "ins": 58, "dnk": 60, "ft": 66, "fg": 62, "tp": 56,
+        "oiq": 66, "diq": 66, "drb": 58, "pss": 62, "reb": 62,
+    },
+    "Saddiq Bey": {
+        # 26yo, NOP. Reliable 3&D wing
+        "hgt": 60, "stre": 58, "spd": 58, "jmp": 54, "endu": 62,
+        "ins": 42, "dnk": 50, "ft": 64, "fg": 52, "tp": 60,
+        "oiq": 52, "diq": 56, "drb": 44, "pss": 40, "reb": 46,
+    },
+    "Donovan Clingan": {
+        "hgt": 82, "stre": 72, "spd": 38, "jmp": 56, "endu": 60,
+        "ins": 54, "dnk": 56, "ft": 44, "fg": 44, "tp": 0,
+        "oiq": 48, "diq": 72, "drb": 28, "pss": 36, "reb": 72,
+    },
+    "Scoot Henderson": {
+        "hgt": 44, "stre": 56, "spd": 78, "jmp": 68, "endu": 66,
+        "ins": 54, "dnk": 64, "ft": 60, "fg": 52, "tp": 46,
+        "oiq": 58, "diq": 56, "drb": 68, "pss": 62, "reb": 40,
+    },
+    "Bub Carrington": {
+        # 20yo, WAS. Athletic developing guard
+        "hgt": 46, "stre": 48, "spd": 70, "jmp": 62, "endu": 58,
+        "ins": 42, "dnk": 50, "ft": 60, "fg": 50, "tp": 50,
+        "oiq": 54, "diq": 54, "drb": 58, "pss": 56, "reb": 36,
+    },
+    "Kyshawn George": {
+        # 21yo, WAS. Developing wing
+        "hgt": 62, "stre": 52, "spd": 62, "jmp": 58, "endu": 58,
+        "ins": 38, "dnk": 50, "ft": 62, "fg": 50, "tp": 56,
+        "oiq": 52, "diq": 54, "drb": 46, "pss": 46, "reb": 44,
+    },
+    "Liam McNeeley": {
+        # 19yo, CHA. Raw but promising wing
+        "hgt": 62, "stre": 48, "spd": 60, "jmp": 56, "endu": 56,
+        "ins": 36, "dnk": 46, "ft": 62, "fg": 48, "tp": 52,
+        "oiq": 48, "diq": 50, "drb": 44, "pss": 42, "reb": 42,
+    },
+    "Jaden Hardy": {
+        # 22yo, WAS. Scorer off bench
+        "hgt": 44, "stre": 48, "spd": 66, "jmp": 58, "endu": 58,
+        "ins": 44, "dnk": 48, "ft": 64, "fg": 56, "tp": 58,
+        "oiq": 52, "diq": 44, "drb": 56, "pss": 44, "reb": 32,
+    },
+    "Darius Garland": {
+        "hgt": 38, "stre": 44, "spd": 74, "jmp": 56, "endu": 66,
+        "ins": 54, "dnk": 44, "ft": 76, "fg": 70, "tp": 70,
+        "oiq": 76, "diq": 48, "drb": 72, "pss": 80, "reb": 40,
+    },
+    "Bilal Coulibaly": {
+        "hgt": 62, "stre": 60, "spd": 74, "jmp": 70, "endu": 68,
+        "ins": 48, "dnk": 66, "ft": 58, "fg": 54, "tp": 50,
+        "oiq": 58, "diq": 74, "drb": 58, "pss": 54, "reb": 52,
+    },
+    "Tre Mann": {
+        # 25yo, CHA. Developing scorer
+        "hgt": 42, "stre": 48, "spd": 64, "jmp": 58, "endu": 58,
+        "ins": 44, "dnk": 48, "ft": 64, "fg": 56, "tp": 56,
+        "oiq": 54, "diq": 44, "drb": 54, "pss": 50, "reb": 34,
+    },
+    "Devin Vassell": {
+        "hgt": 56, "stre": 56, "spd": 68, "jmp": 62, "endu": 68,
+        "ins": 50, "dnk": 56, "ft": 68, "fg": 62, "tp": 66,
+        "oiq": 62, "diq": 68, "drb": 54, "pss": 50, "reb": 46,
+    },
+    "V.J. Edgecombe": {
+        # 20yo, PHI. Athletic guard, raw
+        "hgt": 48, "stre": 52, "spd": 74, "jmp": 68, "endu": 58,
+        "ins": 44, "dnk": 60, "ft": 58, "fg": 48, "tp": 48,
+        "oiq": 50, "diq": 60, "drb": 54, "pss": 48, "reb": 40,
+    },
+    "Malik Monk": {
+        # 27yo, SAC. Reliable scorer off bench
+        "hgt": 36, "stre": 52, "spd": 68, "jmp": 62, "endu": 62,
+        "ins": 46, "dnk": 54, "ft": 70, "fg": 58, "tp": 62,
+        "oiq": 56, "diq": 44, "drb": 58, "pss": 50, "reb": 32,
+    },
+    "Jarred Vanderbilt": {
+        # 28yo, LAL. Elite defensive versatility
+        "hgt": 64, "stre": 66, "spd": 66, "jmp": 64, "endu": 60,
+        "ins": 44, "dnk": 58, "ft": 44, "fg": 40, "tp": 32,
+        "oiq": 50, "diq": 70, "drb": 40, "pss": 40, "reb": 60,
+    },
+    "Coby White": {
+        # 25yo, CHA. Explosive scorer
+        "hgt": 42, "stre": 50, "spd": 68, "jmp": 64, "endu": 62,
+        "ins": 50, "dnk": 54, "ft": 70, "fg": 60, "tp": 62,
+        "oiq": 56, "diq": 44, "drb": 60, "pss": 54, "reb": 36,
+    },
+    "Drew Eubanks": {
+        # 29yo, SAC. Physical backup big
+        "hgt": 66, "stre": 68, "spd": 44, "jmp": 52, "endu": 56,
+        "ins": 48, "dnk": 52, "ft": 48, "fg": 44, "tp": 0,
+        "oiq": 44, "diq": 52, "drb": 26, "pss": 30, "reb": 60,
+    },
+    "Kevin Porter Jr.": {
+        # 25yo, MIL. Developing scorer
+        "hgt": 50, "stre": 56, "spd": 64, "jmp": 60, "endu": 56,
+        "ins": 50, "dnk": 54, "ft": 60, "fg": 54, "tp": 50,
+        "oiq": 54, "diq": 46, "drb": 56, "pss": 52, "reb": 40,
+    },
+    "Tidjane Salaun": {
+        # 20yo, CHA. Raw French prospect
+        "hgt": 70, "stre": 52, "spd": 62, "jmp": 60, "endu": 56,
+        "ins": 36, "dnk": 52, "ft": 54, "fg": 44, "tp": 46,
+        "oiq": 44, "diq": 54, "drb": 44, "pss": 40, "reb": 50,
+    },
+    "Jordan McLaughlin": {
+        # 29yo, SAS - Finals. Quality backup PG
+        "hgt": 28, "stre": 46, "spd": 60, "jmp": 48, "endu": 62,
+        "ins": 36, "dnk": 28, "ft": 64, "fg": 46, "tp": 48,
+        "oiq": 60, "diq": 62, "drb": 52, "pss": 62, "reb": 30,
+    },
+    "Bronny James": {
+        # 21yo, LAL. Developing prospect, role player
+        "hgt": 44, "stre": 52, "spd": 62, "jmp": 54, "endu": 58,
+        "ins": 36, "dnk": 42, "ft": 56, "fg": 46, "tp": 46,
+        "oiq": 50, "diq": 54, "drb": 48, "pss": 48, "reb": 36,
+    },
+    "Noa Essengue": {
+        "hgt": 70, "stre": 46, "spd": 66, "jmp": 68, "endu": 58,
+        "ins": 38, "dnk": 58, "ft": 50, "fg": 42, "tp": 40,
+        "oiq": 44, "diq": 56, "drb": 44, "pss": 40, "reb": 52,
+    },
+    "Immanuel Quickley": {
+        "hgt": 46, "stre": 52, "spd": 74, "jmp": 64, "endu": 68,
+        "ins": 56, "dnk": 58, "ft": 74, "fg": 70, "tp": 68,
+        "oiq": 72, "diq": 58, "drb": 70, "pss": 72, "reb": 44,
+    },
+    "Dean Wade": {
+        # 29yo, CLE. Reliable stretch big
+        "hgt": 64, "stre": 56, "spd": 48, "jmp": 46, "endu": 60,
+        "ins": 42, "dnk": 42, "ft": 66, "fg": 50, "tp": 60,
+        "oiq": 54, "diq": 52, "drb": 34, "pss": 38, "reb": 46,
+    },
+    "Jake LaRavia": {
+        # 24yo, LAL. Developing wing
+        "hgt": 62, "stre": 58, "spd": 58, "jmp": 56, "endu": 60,
+        "ins": 42, "dnk": 50, "ft": 58, "fg": 50, "tp": 52,
+        "oiq": 52, "diq": 54, "drb": 44, "pss": 44, "reb": 46,
+    },
+    "Egor Demin": {
+        # 19yo, BRK. Tall PG prospect
+        "hgt": 58, "stre": 44, "spd": 58, "jmp": 50, "endu": 54,
+        "ins": 36, "dnk": 40, "ft": 58, "fg": 48, "tp": 46,
+        "oiq": 54, "diq": 48, "drb": 52, "pss": 58, "reb": 38,
+    },
+    "Drake Powell": {
+        # 19yo, BRK. Athletic wing prospect
+        "hgt": 64, "stre": 50, "spd": 68, "jmp": 66, "endu": 54,
+        "ins": 36, "dnk": 58, "ft": 52, "fg": 44, "tp": 44,
+        "oiq": 44, "diq": 56, "drb": 46, "pss": 38, "reb": 46,
+    },
+    "Noah Clowney": {
+        # 21yo, BRK. Raw big, potential
+        "hgt": 70, "stre": 54, "spd": 52, "jmp": 60, "endu": 56,
+        "ins": 40, "dnk": 54, "ft": 44, "fg": 42, "tp": 30,
+        "oiq": 44, "diq": 58, "drb": 28, "pss": 32, "reb": 56,
+    },
+    "Ben Saraf": {
+        # 19yo, BRK. Israeli PG prospect
+        "hgt": 48, "stre": 44, "spd": 58, "jmp": 48, "endu": 52,
+        "ins": 36, "dnk": 34, "ft": 60, "fg": 48, "tp": 48,
+        "oiq": 54, "diq": 46, "drb": 54, "pss": 58, "reb": 34,
+    },
+    "Ron Holland II": {
+        # 20yo, DET. Elite athlete, developing scorer
+        "hgt": 64, "stre": 56, "spd": 72, "jmp": 74, "endu": 60,
+        "ins": 42, "dnk": 66, "ft": 50, "fg": 44, "tp": 40,
+        "oiq": 46, "diq": 60, "drb": 48, "pss": 40, "reb": 50,
+    },
+    "Keyonte George": {
+        "hgt": 44, "stre": 48, "spd": 68, "jmp": 60, "endu": 62,
+        "ins": 52, "dnk": 52, "ft": 68, "fg": 62, "tp": 60,
+        "oiq": 62, "diq": 48, "drb": 62, "pss": 60, "reb": 38,
+    },
+    "Julian Phillips": {
+        # 23yo, MIN. Athletic wing
+        "hgt": 62, "stre": 56, "spd": 62, "jmp": 62, "endu": 58,
+        "ins": 40, "dnk": 56, "ft": 52, "fg": 48, "tp": 44,
+        "oiq": 46, "diq": 56, "drb": 46, "pss": 38, "reb": 48,
+    },
+    "Andrew Wiggins": {
+        "hgt": 62, "stre": 66, "spd": 68, "jmp": 70, "endu": 72,
+        "ins": 58, "dnk": 68, "ft": 66, "fg": 64, "tp": 60,
+        "oiq": 60, "diq": 66, "drb": 54, "pss": 46, "reb": 54,
+    },
+    "Nolan Traore": {
+        # 19yo, BRK. French PG, elite prospect
+        "hgt": 50, "stre": 46, "spd": 72, "jmp": 60, "endu": 56,
+        "ins": 40, "dnk": 48, "ft": 58, "fg": 46, "tp": 46,
+        "oiq": 52, "diq": 50, "drb": 58, "pss": 60, "reb": 36,
+    },
+    "Derik Queen": {
+        # 20yo, NOP. Big prospect
+        "hgt": 70, "stre": 58, "spd": 48, "jmp": 52, "endu": 54,
+        "ins": 46, "dnk": 52, "ft": 46, "fg": 44, "tp": 10,
+        "oiq": 46, "diq": 52, "drb": 28, "pss": 38, "reb": 60,
+    },
+    "Jeremiah Fears": {
+        # 19yo, NOP. Explosive guard prospect
+        "hgt": 40, "stre": 44, "spd": 72, "jmp": 62, "endu": 54,
+        "ins": 40, "dnk": 48, "ft": 60, "fg": 46, "tp": 48,
+        "oiq": 50, "diq": 48, "drb": 60, "pss": 56, "reb": 32,
+    },
+    "Pacome Dadiet": {
+        # 21yo, NYK. French wing
+        "hgt": 62, "stre": 52, "spd": 58, "jmp": 54, "endu": 56,
+        "ins": 36, "dnk": 46, "ft": 62, "fg": 48, "tp": 52,
+        "oiq": 48, "diq": 52, "drb": 44, "pss": 40, "reb": 42,
+    },
+    "Jase Richardson Jr.": {
+        # 19yo, ORL. Premium guard prospect (son of Jason Richardson)
+        "hgt": 44, "stre": 46, "spd": 68, "jmp": 62, "endu": 56,
+        "ins": 38, "dnk": 50, "ft": 62, "fg": 50, "tp": 52,
+        "oiq": 52, "diq": 52, "drb": 56, "pss": 52, "reb": 34,
+    },
+    "Nikola Vucevic": {
+        "hgt": 70, "stre": 72, "spd": 32, "jmp": 30, "endu": 52,
+        "ins": 72, "dnk": 46, "ft": 62, "fg": 70, "tp": 44,
+        "oiq": 68, "diq": 44, "drb": 36, "pss": 52, "reb": 74,
+    },
+    "Terance Mann": {
+        # 28yo, BRK. Physical wing
+        "hgt": 56, "stre": 64, "spd": 58, "jmp": 54, "endu": 64,
+        "ins": 44, "dnk": 52, "ft": 56, "fg": 50, "tp": 50,
+        "oiq": 50, "diq": 56, "drb": 44, "pss": 40, "reb": 48,
+    },
+    "Walker Kessler": {
+        "hgt": 78, "stre": 70, "spd": 40, "jmp": 54, "endu": 66,
+        "ins": 56, "dnk": 60, "ft": 48, "fg": 48, "tp": 0,
+        "oiq": 52, "diq": 78, "drb": 28, "pss": 36, "reb": 76,
+    },
+    "Noa Essengue": {
+        "hgt": 70, "stre": 46, "spd": 66, "jmp": 68, "endu": 58,
+        "ins": 38, "dnk": 58, "ft": 50, "fg": 42, "tp": 40,
+        "oiq": 44, "diq": 56, "drb": 44, "pss": 40, "reb": 52,
+    },
+    "Jalen Clark": {
+        # 22yo, MIN. Defensive specialist
+        "hgt": 52, "stre": 54, "spd": 66, "jmp": 62, "endu": 58,
+        "ins": 34, "dnk": 48, "ft": 54, "fg": 42, "tp": 44,
+        "oiq": 46, "diq": 64, "drb": 44, "pss": 38, "reb": 38,
+    },
+    "Thomas Sorber": {
+        # 20yo, OKC. Big center prospect
+        "hgt": 76, "stre": 62, "spd": 38, "jmp": 46, "endu": 54,
+        "ins": 46, "dnk": 48, "ft": 42, "fg": 40, "tp": 0,
+        "oiq": 44, "diq": 56, "drb": 24, "pss": 30, "reb": 60,
+    },
+    "Johni Broome": {
+        # 23yo, PHI. Physical backup big
+        "hgt": 70, "stre": 70, "spd": 42, "jmp": 50, "endu": 58,
+        "ins": 50, "dnk": 52, "ft": 48, "fg": 46, "tp": 12,
+        "oiq": 46, "diq": 56, "drb": 28, "pss": 34, "reb": 62,
+    },
+    "Ajay Mitchell": {
+        # 21yo, OKC. Quick guard
+        "hgt": 38, "stre": 46, "spd": 66, "jmp": 54, "endu": 56,
+        "ins": 36, "dnk": 40, "ft": 60, "fg": 48, "tp": 50,
+        "oiq": 52, "diq": 54, "drb": 52, "pss": 54, "reb": 30,
+    },
+    "Zaccharie Risacher": {
+        "hgt": 72, "stre": 52, "spd": 64, "jmp": 64, "endu": 62,
+        "ins": 46, "dnk": 60, "ft": 60, "fg": 54, "tp": 54,
+        "oiq": 56, "diq": 60, "drb": 52, "pss": 48, "reb": 56,
+    },
+    "Karl-Anthony Towns": {
+        "hgt": 72, "stre": 72, "spd": 50, "jmp": 56, "endu": 70,
+        "ins": 78, "dnk": 72, "ft": 78, "fg": 74, "tp": 76,
+        "oiq": 76, "diq": 56, "drb": 44, "pss": 56, "reb": 78,
+    },
+    "Ochai Agbaji": {
+        # 25yo, BRK. 3&D wing
+        "hgt": 56, "stre": 58, "spd": 62, "jmp": 58, "endu": 60,
+        "ins": 38, "dnk": 52, "ft": 62, "fg": 50, "tp": 58,
+        "oiq": 50, "diq": 58, "drb": 44, "pss": 38, "reb": 42,
+    },
+    "Kelly Olynyk": {
+        # 34yo, SAS - Finals. Veteran stretch big
+        "hgt": 72, "stre": 56, "spd": 42, "jmp": 40, "endu": 54,
+        "ins": 54, "dnk": 40, "ft": 70, "fg": 56, "tp": 58,
+        "oiq": 58, "diq": 44, "drb": 34, "pss": 50, "reb": 54,
+    },
+    "Marcus Smart": {
+        "hgt": 46, "stre": 66, "spd": 64, "jmp": 58, "endu": 70,
+        "ins": 50, "dnk": 52, "ft": 66, "fg": 52, "tp": 54,
+        "oiq": 68, "diq": 78, "drb": 62, "pss": 68, "reb": 50,
+    },
+    "Luke Kornet": {
+        # 30yo, SAS - Finals. Stretch big
+        "hgt": 78, "stre": 54, "spd": 36, "jmp": 40, "endu": 56,
+        "ins": 44, "dnk": 40, "ft": 64, "fg": 46, "tp": 54,
+        "oiq": 52, "diq": 58, "drb": 28, "pss": 36, "reb": 52,
+    },
+    "Keshon Gilbert": {
+        # 22yo, ATL. Quick guard
+        "hgt": 38, "stre": 46, "spd": 68, "jmp": 54, "endu": 56,
+        "ins": 36, "dnk": 38, "ft": 58, "fg": 44, "tp": 46,
+        "oiq": 50, "diq": 52, "drb": 52, "pss": 54, "reb": 28,
+    },
+    "De'Andre Hunter": {
+        # 27yo, SAC. Defensive wing, limited offense
+        "hgt": 60, "stre": 62, "spd": 62, "jmp": 58, "endu": 62,
+        "ins": 44, "dnk": 54, "ft": 62, "fg": 52, "tp": 52,
+        "oiq": 54, "diq": 66, "drb": 48, "pss": 40, "reb": 46,
+    },
+    "Tre Johnson": {
+        # 19yo, WAS. Elite scoring guard prospect
+        "hgt": 46, "stre": 44, "spd": 68, "jmp": 58, "endu": 54,
+        "ins": 44, "dnk": 50, "ft": 66, "fg": 54, "tp": 54,
+        "oiq": 50, "diq": 44, "drb": 56, "pss": 46, "reb": 30,
+    },
+    "Will Riley": {
+        # 19yo, WAS. Athletic wing prospect
+        "hgt": 66, "stre": 46, "spd": 64, "jmp": 62, "endu": 52,
+        "ins": 34, "dnk": 52, "ft": 56, "fg": 44, "tp": 46,
+        "oiq": 44, "diq": 50, "drb": 44, "pss": 38, "reb": 44,
+    },
+}
+
+# ============================================================
+# POT (Potential) assignments per player
+# Based on: age, trajectory, draft pedigree, athletic baseline
+# ============================================================
+
+PLAYER_POTENTIALS = {
+    # Young elite stars (will reach 76-80)
+    "Victor Wembanyama": 80,  # 25yo, already elite, still growing
+    "Shai Gilgeous-Alexander": 80,  # Peak already, stays here
+    "Nikola Jokic": 78,  # Peak passed, slight decline ahead
+    "Cade Cunningham": 78,  # 24yo, clear trajectory
+    "Paolo Banchero": 78,  # 23yo, ascending
+    "Anthony Edwards": 78,  # 25yo, prime approaching
+    "Alperen Sengun": 77,  # 23yo, still ascending
+    "Jalen Brunson": 76,  # At peak
+    "Karl-Anthony Towns": 76,  # 30yo, at peak
+    "Tyrese Maxey": 76,  # 25yo, still developing
+    "Tyrese Haliburton": 76,  # 26yo, prime window
+    "Giannis Antetokounmpo": 76,  # 31yo, age curve starting
+    "Evan Mobley": 76,  # 25yo, strong development
+    "Luka Doncic": 76,  # 27yo, peaks this window
+    "Jalen Williams": 76,  # 24yo, developing star
+    "Franz Wagner": 75,  # 24yo, still ascending
+    # Mid-tier established stars
+    "Scottie Barnes": 75,
+    "Jayson Tatum": 74,
+    "Donovan Mitchell": 73,
+    "Mikal Bridges": 73,
+    "Stephon Castle": 76,  # 21yo, enormous upside
+    "Dylan Harper": 76,  # 21yo, elite prospect
+    "Cooper Flagg": 78,  # 19yo, generational potential
+    "De'Aaron Fox": 73,
+    "Chet Holmgren": 74,
+    "Immanuel Quickley": 73,
+    "Desmond Bane": 72,
+    "OG Anunoby": 72,
+    "LaMelo Ball": 75,  # 25yo, upside when healthy
+    "Scottie Barnes": 75,
+    "Jalen Suggs": 72,
+    "Shaedon Sharpe": 75,  # 22yo, elite tools
+    "Jalen Duren": 74,  # 21yo, massive ceiling
+    "Ausar Thompson": 73,
+    "Alex Sarr": 76,  # 21yo, enormous upside
+    "Brandon Miller": 73,
+    "Dyson Daniels": 72,
+    "Jalen Johnson": 74,
+    "Jaren Jackson Jr.": 72,
+    "Zion Williamson": 74,  # If healthy
+    "Bam Adebayo": 72,
+    "Domantas Sabonis": 71,
+    "Keegan Murray": 72,
+    "Lauri Markkanen": 71,
+    "Dejounte Murray": 71,
+    "Cameron Johnson": 70,
+    "Jordan Poole": 70,
+    "Kyrie Irving": 70,  # 34yo declining
+    "Bennedict Mathurin": 71,
+    "Kawhi Leonard": 69,  # 35yo declining
+    "Anthony Davis": 70,  # 32yo injury history
+    "James Harden": 68,  # 36yo
+    "Tyler Herro": 71,
+    "Jimmy Butler": 67,  # 36yo
+    "Jaylen Brown": 72,
+    "Julius Randle": 70,
+    "Jeremy Sochan": 72,
+    "Nikola Jovic": 72,
+    # Veterans declining
+    "LeBron James": 66,
+    "Stephen Curry": 68,
+    "Jrue Holiday": 68,
+    "DeMar DeRozan": 66,
+    "Draymond Green": 65,
+    "Kevin Durant": 68,
+    "Joel Embiid": 70,
+    "Damian Lillard": 66,
+    "Rudy Gobert": 68,
+    "Klay Thompson": 65,
+    "Kyrie Irving": 70,
+    "Paul George": 68,
+    # Young players (various ceilings)
+    "Matas Buzelis": 73,
+    "Reed Sheppard": 72,
+    "DaRon Holmes II": 71,
+    "Peyton Watson": 70,
+    "Cody Williams": 71,
+    "Keyonte George": 70,
+    "Scoot Henderson": 72,
+    "Ace Bailey": 75,  # 19yo, top pick
+    "Noa Essengue": 74,  # 19yo
+    "Taylor Hendricks": 69,
+    "Jaden Hardy": 66,
+    "Ron Holland II": 72,
+    "Bub Carrington": 68,
+    "Kyshawn George": 67,
+    "Nolan Traore": 72,  # 19yo, elite prospect
+    "Drake Powell": 70,
+    "Egor Demin": 70,
+    "Derik Queen": 68,
+    "Jeremiah Fears": 70,
+    "Thomas Sorber": 68,
+    "Ajay Mitchell": 66,
+    "Nikola Topic": 70,
+    "Isaiah Collier": 68,
+    "Jase Richardson Jr.": 70,
+    "V.J. Edgecombe": 68,
+    "Liam McNeeley": 67,
+    "Tidjane Salaun": 68,
+    "Tre Johnson": 71,
+    "Will Riley": 68,
+    "Kyle Filipowski": 67,
+    "Jericho Sims": 58,
+    "Bronny James": 62,
+    # Vets
+    "Mike Conley": 56,
+    "Kyle Lowry": 54,
+    "Al Horford": 56,
+    "Joe Ingles": 52,
+    "Russell Westbrook": 58,
+    "Nicolas Batum": 54,
+}
+
+def apply_player_ratings(data, ratings_db, potentials_db):
+    """Apply our hand-crafted ratings to the 2026 season ratings block"""
+    players = data['players']
+    updated_count = 0
+    not_found = []
+    
+    for p in players:
+        name = get_name(p)
+        if name not in ratings_db:
+            continue
+        if p.get('tid', -99) > 29 and p.get('tid', -99) != -2:
+            continue  # Skip non-NBA players
+            
+        new_ratings = ratings_db[name]
+        if not new_ratings:  # Handle None/empty dicts
+            continue
+        
+        pot = potentials_db.get(name, None)
+        
+        # Find and update the 2026 season rating block
+        found_2026 = False
+        for r in p.get('ratings', []):
+            if r.get('season') == 2026:
+                for k, v in new_ratings.items():
+                    r[k] = min(100, max(0, v))
+                if pot:
+                    r['pot'] = pot
+                found_2026 = True
+                break
+        
+        # If no 2026 block, update the latest one
+        if not found_2026 and p.get('ratings'):
+            r = p['ratings'][-1]
+            for k, v in new_ratings.items():
+                r[k] = min(100, max(0, v))
+            if pot:
+                r['pot'] = pot
+            r['season'] = 2026
+        
+        updated_count += 1
+    
+    # Report unmatched
+    active_names = {get_name(p) for p in players if p.get('tid', -99) >= 0 and p.get('tid', -99) <= 29}
+    not_in_db = active_names - set(ratings_db.keys())
+    
+    return updated_count, not_in_db
+
+def update_contracts(data):
+    """Update contracts to reflect realistic 2026 NBA values"""
+    # 2026 salary cap is ~155M in this file
+    # Contract values in thousands
+    CONTRACT_MAP = {
+        # Superstars (max ~$46.4M)
+        "Victor Wembanyama": {"amount": 46000, "exp": 2032},
+        "Shai Gilgeous-Alexander": {"amount": 46000, "exp": 2030},
+        "Nikola Jokic": {"amount": 46400, "exp": 2028},
+        "Giannis Antetokounmpo": {"amount": 46400, "exp": 2028},
+        "Luka Doncic": {"amount": 46000, "exp": 2029},
+        "Jalen Brunson": {"amount": 41000, "exp": 2028},
+        "Karl-Anthony Towns": {"amount": 46000, "exp": 2028},
+        "Anthony Edwards": {"amount": 46000, "exp": 2030},
+        "Paolo Banchero": {"amount": 38000, "exp": 2029},
+        "Cade Cunningham": {"amount": 44000, "exp": 2030},
+        "Tyrese Maxey": {"amount": 42000, "exp": 2029},
+        "Tyrese Haliburton": {"amount": 46000, "exp": 2028},
+        "Jayson Tatum": {"amount": 46400, "exp": 2028},
+        "Donovan Mitchell": {"amount": 46000, "exp": 2029},
+        "De'Aaron Fox": {"amount": 42000, "exp": 2029},
+        "Evan Mobley": {"amount": 46000, "exp": 2030},
+        "Alperen Sengun": {"amount": 40000, "exp": 2030},
+        "Mikal Bridges": {"amount": 25000, "exp": 2027},
+        "OG Anunoby": {"amount": 33000, "exp": 2028},
+        "Franz Wagner": {"amount": 28000, "exp": 2029},
+        "Scottie Barnes": {"amount": 35000, "exp": 2028},
+        "Jalen Williams": {"amount": 34000, "exp": 2029},
+        "Chet Holmgren": {"amount": 36000, "exp": 2029},
+        "Jaylen Brown": {"amount": 46400, "exp": 2028},
+        "Devin Booker": {"amount": 46000, "exp": 2028},
+        "Bam Adebayo": {"amount": 35000, "exp": 2028},
+        "Kawhi Leonard": {"amount": 28000, "exp": 2027},
+        "LeBron James": {"amount": 25000, "exp": 2027},
+        "Ja Morant": {"amount": 44000, "exp": 2029},
+        "Zion Williamson": {"amount": 37000, "exp": 2028},
+        "James Harden": {"amount": 18000, "exp": 2027},
+        "Rudy Gobert": {"amount": 41000, "exp": 2028},
+        "Julius Randle": {"amount": 28000, "exp": 2027},
+        "Lauri Markkanen": {"amount": 33000, "exp": 2028},
+        "Domantas Sabonis": {"amount": 35000, "exp": 2027},
+        "Keegan Murray": {"amount": 22000, "exp": 2028},
+        "Kyrie Irving": {"amount": 33000, "exp": 2027},
+        "Klay Thompson": {"amount": 14000, "exp": 2027},
+        "Dejounte Murray": {"amount": 28000, "exp": 2028},
+        "Joel Embiid": {"amount": 46000, "exp": 2028},
+        "Jaren Jackson Jr.": {"amount": 36000, "exp": 2028},
+        "LaMelo Ball": {"amount": 42000, "exp": 2028},
+        "Stephen Curry": {"amount": 18000, "exp": 2027},
+        "Draymond Green": {"amount": 22000, "exp": 2027},
+        "Paul George": {"amount": 22000, "exp": 2027},
+        "Kevin Durant": {"amount": 28000, "exp": 2028},
+        "Tyler Herro": {"amount": 36000, "exp": 2028},
+        "Jimmy Butler": {"amount": 24000, "exp": 2027},
+        "Jrue Holiday": {"amount": 16000, "exp": 2027},
+        "Damian Lillard": {"amount": 46000, "exp": 2029},
+        "Trae Young": {"amount": 46000, "exp": 2029},
+        "Anthony Davis": {"amount": 46400, "exp": 2028},
+        "Zach LaVine": {"amount": 38000, "exp": 2027},
+        "Anfernee Simons": {"amount": 26000, "exp": 2027},
+        "DeMar DeRozan": {"amount": 14000, "exp": 2027},
+        "Brandon Ingram": {"amount": 30000, "exp": 2027},
+        "Jordan Poole": {"amount": 28000, "exp": 2027},
+        "Andrew Wiggins": {"amount": 22000, "exp": 2027},
+        "Giannis Antetokounmpo": {"amount": 46400, "exp": 2028},
+        "Myles Turner": {"amount": 19000, "exp": 2027},
+        "Pascal Siakam": {"amount": 38000, "exp": 2027},
+        "Deandre Ayton": {"amount": 30000, "exp": 2028},
+        "Bradley Beal": {"amount": 46000, "exp": 2028},
+        "Darius Garland": {"amount": 32000, "exp": 2027},
+        "Jaren Jackson Jr.": {"amount": 36000, "exp": 2028},
+        "Josh Hart": {"amount": 22000, "exp": 2028},
+        "Stephon Castle": {"amount": 8000, "exp": 2028},  # Rookie scale
+        "Dylan Harper": {"amount": 7500, "exp": 2028},  # Rookie scale
+        "Cooper Flagg": {"amount": 10000, "exp": 2029},  # Rookie scale
+        "Jalen Johnson": {"amount": 24000, "exp": 2028},
+        "Immanuel Quickley": {"amount": 26000, "exp": 2027},
+        "Chet Holmgren": {"amount": 36000, "exp": 2029},
+        "Jalen Duren": {"amount": 20000, "exp": 2028},
+        "Ausar Thompson": {"amount": 12000, "exp": 2027},
+        "Alex Sarr": {"amount": 9000, "exp": 2028},
+        "Donovan Clingan": {"amount": 5000, "exp": 2028},
+        "Scottie Barnes": {"amount": 35000, "exp": 2028},
+        "Nikola Jovic": {"amount": 15000, "exp": 2028},
+        "Walker Kessler": {"amount": 10000, "exp": 2027},
+        "Isaiah Hartenstein": {"amount": 28000, "exp": 2028},
+        "Jalen Williams": {"amount": 34000, "exp": 2029},
+        "Cason Wallace": {"amount": 8000, "exp": 2028},
+        "Jared McCain": {"amount": 6000, "exp": 2028},
+        "Desmond Bane": {"amount": 28000, "exp": 2028},
+        "Cam Whitmore": {"amount": 6000, "exp": 2027},
+        "Reed Sheppard": {"amount": 5500, "exp": 2028},
+        "Ace Bailey": {"amount": 7000, "exp": 2029},
+        "Alex Caruso": {"amount": 21000, "exp": 2027},
+        "Nolan Traore": {"amount": 5000, "exp": 2028},
+        "Jeremiah Fears": {"amount": 4500, "exp": 2028},
+        "Derik Queen": {"amount": 4500, "exp": 2028},
+        "Tre Johnson": {"amount": 5500, "exp": 2029},
+        "Will Riley": {"amount": 4500, "exp": 2028},
+        "Noa Essengue": {"amount": 4500, "exp": 2028},
+        "Dyson Daniels": {"amount": 20000, "exp": 2028},
+        "Jeremy Sochan": {"amount": 22000, "exp": 2028},
+        "Bub Carrington": {"amount": 4500, "exp": 2028},
+        "Brandon Miller": {"amount": 18000, "exp": 2027},
+        "DaRon Holmes II": {"amount": 5000, "exp": 2028},
+        "Shaedon Sharpe": {"amount": 18000, "exp": 2027},
+        "Matas Buzelis": {"amount": 5500, "exp": 2028},
+        "Zaccharie Risacher": {"amount": 8000, "exp": 2028},
+        "Ben Saraf": {"amount": 4500, "exp": 2028},
+        "Egor Demin": {"amount": 4500, "exp": 2028},
+        "Drake Powell": {"amount": 4500, "exp": 2028},
+        "Liam McNeeley": {"amount": 4500, "exp": 2028},
+        "Kon Knueppel": {"amount": 4500, "exp": 2028},
+        "Cody Williams": {"amount": 5000, "exp": 2028},
+        "Tidjane Salaun": {"amount": 5500, "exp": 2028},
+        "Jase Richardson Jr.": {"amount": 4500, "exp": 2028},
+        "Jaden Hardy": {"amount": 6000, "exp": 2027},
+    }
+    
+    for p in data['players']:
+        name = get_name(p)
+        if name in CONTRACT_MAP and p.get('tid', -99) >= 0 and p.get('tid', -99) <= 29:
+            c = CONTRACT_MAP[name]
+            p['contract'] = {"amount": c["amount"], "exp": c["exp"]}
+
+def update_team_seasons(data):
+    """Update team season hype/strength to reflect 2026 hierarchy"""
+    # San Antonio = strongest (Finals), NYK = second (Finals), OKC = third (WCF)
+    TEAM_HYPE = {
+        26: 0.92,  # San Antonio Spurs - Finals (best team)
+        19: 0.90,  # New York Knicks - Finals
+        20: 0.85,  # Oklahoma City Thunder - WCF
+        5:  0.78,  # Cleveland Cavaliers - solid East
+        11: 0.76,  # Indiana Pacers - ECF
+        1:  0.74,  # Boston Celtics - still relevant
+        10: 0.72,  # Houston Rockets - strong West
+        21: 0.70,  # Orlando Magic - deep run
+        7:  0.68,  # Denver Nuggets - still contending
+        16: 0.64,  # Milwaukee Bucks
+        22: 0.62,  # Philadelphia 76ers
+        17: 0.60,  # Minnesota Timberwolves
+        15: 0.58,  # Miami Heat
+        13: 0.56,  # Los Angeles Lakers
+        8:  0.55,  # Detroit Pistons - young/ascending
+        12: 0.54,  # Los Angeles Clippers
+        14: 0.52,  # Memphis Grizzlies
+        9:  0.50,  # Golden State Warriors - rebuilding
+        25: 0.50,  # Sacramento Kings
+        6:  0.48,  # Dallas Mavericks
+        27: 0.46,  # Toronto Raptors - rebuilding
+        4:  0.44,  # Chicago Bulls
+        0:  0.42,  # Atlanta Hawks
+        23: 0.40,  # Phoenix Suns
+        24: 0.38,  # Portland Trail Blazers
+        3:  0.36,  # Charlotte Hornets
+        18: 0.34,  # New Orleans Pelicans
+        28: 0.32,  # Utah Jazz - rebuild
+        2:  0.28,  # Brooklyn Nets - full rebuild
+        29: 0.25,  # Washington Wizards - full rebuild
+    }
+    
+    for team in data['teams']:
+        tid = team['tid']
+        if tid in TEAM_HYPE and team.get('seasons'):
+            # Update current (2026) season
+            for season in team['seasons']:
+                if season.get('season') == 2026:
+                    season['hype'] = TEAM_HYPE[tid]
+                    break
+
+# ── RUN ALL UPDATES ──────────────────────────────────────────
+print("Starting NBA 2026 roster rebuild...")
+
+updated, not_found = apply_player_ratings(data, PLAYER_RATINGS, PLAYER_POTENTIALS)
+print(f"Updated {updated} players with new ratings")
+print(f"Active players without custom ratings: {len(not_found)}")
+if len(not_found) <= 50:
+    print("Unmatched:", sorted(not_found))
+
+update_contracts(data)
+print("Contracts updated")
+
+update_team_seasons(data)
+print("Team hype values updated")
+
+# Save output
+output_path = '/mnt/user-data/outputs/NBA_2026_Roster_Rebuilt.json'
+with open(output_path, 'w') as f:
+    json.dump(data, f, separators=(',', ':'))
+
+print(f"\nFile saved to {output_path}")
+print(f"File size: {len(json.dumps(data)) / 1e6:.1f} MB")
